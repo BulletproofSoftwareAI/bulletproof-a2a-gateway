@@ -113,7 +113,7 @@ Env-driven — see [`.env.example`](.env.example):
 
 Audit emission is best-effort: an unreachable sink logs a warning and never
 blocks an invocation. Any endpoint accepting a JSON body works —
-[`bulletproof-event-router`](https://github.com/bulletproofsoftware-ai/bulletproof-event-router)
+[`bulletproof-event-router`](https://github.com/BulletproofSoftwareAI/bulletproof-event-router)
 is one such sink.
 
 ## Tests

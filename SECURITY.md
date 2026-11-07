@@ -3,7 +3,7 @@
 ## Reporting a vulnerability
 
 Report vulnerabilities through
-[GitHub Security Advisories](https://github.com/bulletproofsoftware-ai/bulletproof-a2a-gateway/security/advisories/new)
+[GitHub Security Advisories](https://github.com/BulletproofSoftwareAI/bulletproof-a2a-gateway/security/advisories/new)
 rather than a public issue. Please include a description, reproduction steps,
 and the impact you believe it has. We aim to acknowledge within 5 business days.
 

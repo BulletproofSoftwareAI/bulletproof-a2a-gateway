@@ -17,7 +17,7 @@ manager. This directory has everything needed for macOS (launchd) and Linux (sys
 ## 1. Install
 
 ```bash
-git clone https://github.com/bulletproofsoftware-ai/bulletproof-a2a-gateway.git
+git clone https://github.com/BulletproofSoftwareAI/bulletproof-a2a-gateway.git
 cd bulletproof-a2a-gateway
 git tag -l 'v*'                          # release tags that exist
 git checkout v<version>                  # pin one of them; see "Updating" below

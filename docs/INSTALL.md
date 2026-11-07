@@ -16,7 +16,7 @@ install with zero dependencies.
 ## 1. Local (uvicorn)
 
 ```bash
-git clone https://github.com/bulletproofsoftware-ai/bulletproof-a2a-gateway.git
+git clone https://github.com/BulletproofSoftwareAI/bulletproof-a2a-gateway.git
 cd bulletproof-a2a-gateway
 
 python3 -m venv .venv && . .venv/bin/activate
@@ -106,7 +106,7 @@ All of these are documented in [`.env.example`](../.env.example):
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | Seconds to wait for the audit sink before giving up. |
 
 Audit emission is best-effort: an unreachable sink logs a warning and never blocks an
-invocation. [`bulletproof-event-router`](https://github.com/bulletproofsoftware-ai/bulletproof-event-router)
+invocation. [`bulletproof-event-router`](https://github.com/BulletproofSoftwareAI/bulletproof-event-router)
 is one optional sink that understands these events — the gateway works with any HTTP endpoint
 that accepts a JSON body.
 

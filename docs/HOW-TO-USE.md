@@ -345,7 +345,7 @@ invocation. Each event is a JSON object with top-level `category` (`external`), 
 completion and `error` (the exception text, cut to 4096 characters) on an unhandled error, plus `error_id` (the
 reference id the caller saw) on the `rest` channel. Any HTTP endpoint accepting a JSON body can
 be the sink;
-[`bulletproof-event-router`](https://github.com/bulletproofsoftware-ai/bulletproof-event-router)
+[`bulletproof-event-router`](https://github.com/BulletproofSoftwareAI/bulletproof-event-router)
 is one optional example.
 
 ## License

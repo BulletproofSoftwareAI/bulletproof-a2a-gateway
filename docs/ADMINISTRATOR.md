@@ -84,7 +84,7 @@ empty, elevated agents are registered and discoverable but invocable by nobody.
 ## Audit / observability
 
 Audit events are POSTed to `A2A_AUDIT_EVENT_ROUTER_URL`. Any HTTP endpoint that accepts a JSON
-body works; [bulletproof-event-router](https://github.com/bulletproofsoftware-ai/bulletproof-event-router)
+body works; [bulletproof-event-router](https://github.com/BulletproofSoftwareAI/bulletproof-event-router)
 is one such sink. Emission is best-effort with a 1.5 s timeout; failures are logged at WARNING
 and never affect invocations. With no sink reachable, audit events are effectively dropped
 (with warnings in the gateway log).

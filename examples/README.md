@@ -130,6 +130,6 @@ Then run with `A2A_INVOKER_EXECUTOR=my-runtime`.
 
 The gateway POSTs one JSON event per invocation to
 `A2A_AUDIT_EVENT_ROUTER_URL`. Any HTTP endpoint that accepts a JSON body works;
-[`bulletproof-event-router`](https://github.com/bulletproofsoftware-ai/bulletproof-event-router)
+[`bulletproof-event-router`](https://github.com/BulletproofSoftwareAI/bulletproof-event-router)
 is one such sink. Emission is best-effort — if the sink is unreachable the
 invocation still proceeds and a warning is logged.
