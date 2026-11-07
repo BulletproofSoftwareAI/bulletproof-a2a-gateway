@@ -1,0 +1,23 @@
+# systemd --user unit for bulletproof-a2a-gateway. See deploy/README.md.
+# Install: copy to ~/.config/systemd/user/, replace /path/to/bulletproof-a2a-gateway,
+# then: systemctl --user daemon-reload && systemctl --user enable --now a2a-gateway
+# Keep API keys out of this file; put them in the mode-600 env file that
+# deploy/run-gateway.sh loads (default <dir>/.env).
+
+[Unit]
+Description=bulletproof-a2a-gateway (agent-to-agent gateway)
+After=network-online.target
+
+[Service]
+Type=exec
+Environment=A2A_GATEWAY_DIR=/path/to/bulletproof-a2a-gateway
+Environment=A2A_GATEWAY_PORT=8100
+WorkingDirectory=/path/to/bulletproof-a2a-gateway
+ExecStart=/path/to/bulletproof-a2a-gateway/deploy/run-gateway.sh
+Restart=on-failure
+RestartSec=10
+# Exit 78 is a configuration error from run-gateway.sh; retrying will not fix it.
+RestartPreventExitStatus=78
+
+[Install]
+WantedBy=default.target

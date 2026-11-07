@@ -1,0 +1,11 @@
+# Runs a2a-gateway-health.service every 60 s.
+# Enable: systemctl --user enable --now a2a-gateway-health.timer
+[Unit]
+Description=Probe bulletproof-a2a-gateway /health every minute
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=60
+
+[Install]
+WantedBy=timers.target

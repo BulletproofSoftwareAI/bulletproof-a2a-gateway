@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Health watchdog for com.example.a2a-gateway: probes /health every 60 s and
+  kickstarts the gateway on anything but HTTP 200. See deploy/README.md.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.example.a2a-gateway-health</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/path/to/bulletproof-a2a-gateway/deploy/gateway-health.sh</string>
+    </array>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>A2A_GATEWAY_LABEL</key>
+        <string>com.example.a2a-gateway</string>
+        <key>A2A_GATEWAY_PORT</key>
+        <string>8100</string>
+    </dict>
+    <key>StartInterval</key>
+    <integer>60</integer>
+    <key>RunAtLoad</key>
+    <false/>
+    <key>StandardOutPath</key>
+    <string>/dev/null</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/a2a-gateway-health-launchd.log</string>
+</dict>
+</plist>

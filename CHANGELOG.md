@@ -1,0 +1,540 @@
+# Changelog
+
+All notable changes to `bulletproof-a2a-gateway` are recorded here. The project follows
+[Semantic Versioning](https://semver.org/). The version has one source,
+`src/__init__.py` (`__version__`); `/health`, the A2A agent card and the OpenAPI schema all
+report it.
+
+## 1.2.13 — 2026-11-06 tests that MCP audit events record the caller; null documented
+
+No code changes; the behaviour below is what 1.2.12 already did, now tested and stated.
+
+### Documentation
+
+- HOW-TO-USE, MCP: `null` for `context` or `caller_id` is accepted and treated as absent,
+  though the published schema types both as strings (the bridge has always done this; the
+  page said only that arguments are checked against the schema). A missing, empty or `null`
+  `caller_id` is recorded as `mcp-client`; a named caller is recorded whole in every audit
+  event of the call and has its own rate-limit bucket; any other non-string `caller_id` is
+  `-32602`.
+
+### Known limitations
+
+- SECURITY.md "Known limitations" now lists three items found in the final release review and
+  not fixed in this release: non-finite JSON numbers in a REST invoke body answer 500, a number of
+  more than 4300 digits is refused as unparseable, and the caller_id test gaps on some events.
+  HOW-TO-USE states the 4300-digit case where it lists the `-32602` cases.
+
+### Tests
+
+- `tests/test_mcp_caller_attribution.py`, checking the audit bodies actually POSTed:
+  `caller_id` on `invoke_start` and on the closing event (`invoke_complete`, `invoke_failed`,
+  and `invoke_error` for an invocation that raised) is exactly `"mcp-client"` for a missing,
+  empty or `null` caller, and the caller itself, whole, for a named one up to 256 characters
+  (plain and astral); `caller_id` 0, false, true, [], {}, 1.5, 12345 and ["a"] answer
+  `-32602` with no event; two named callers have separate rate-limit buckets; the published
+  schema types `caller_id` and `context` as strings and has `additionalProperties: false`;
+  the full REST text `internal error (reference <id>); the detail is in the gateway log`.
+
+## 1.2.12 — 2026-11-06 the MCP schema says caller_id is optional; full error texts quoted
+
+### Changed
+
+- The MCP `inputSchema` marked `caller_id` as required with `minLength` 1, but the bridge has
+  always accepted it missing or empty and used `mcp-client`. The schema now says what the
+  bridge does: `caller_id` is optional, with `"default": "mcp-client"` and no `minLength`
+  (`required` is `["prompt"]`). No request is answered differently. REST still requires a
+  `caller_id` of 1-256 characters.
+
+### Documentation
+
+- SECURITY "Audit", HOW-TO-USE (the job `error` and the MCP failure text) and this changelog
+  quoted the generic errors without their ending. They now quote them as the code writes
+  them: `internal error (reference <id>); the detail is in the gateway log` and
+  `agent invocation failed (reference <id>); the detail is in the gateway log`.
+- HOW-TO-USE, MCP: `caller_id` may be missing or empty, and the schema says so.
+- Tests, in `tests/test_hostile_results.py`: a `return_code` that is an int subclass (a plain
+  subclass, an `IntEnum`, one whose `__repr__` or `__eq__` raises) is refused on REST and MCP;
+  the MCP failure text is the output, else the error, else `(no output)`; the full generic
+  error text on both channels. `tests/test_mcp_bridge.py` checks the new `caller_id` schema.
+
+## 1.2.11 — 2026-11-06 the return_code range and the int marker are documented where 1.2.10 said
+
+### Documentation
+
+- 1.2.10 said SECURITY "Audit" states the `return_code` range and the int marker; it did not
+  (only "since 1.2.10" changed). It now states both: a `return_code` outside -2^63 to
+  2^63 - 1 is refused (REST: `failed`, the generic
+  `agent invocation failed (reference <id>); the detail is in the gateway log` error and an `invoke_failed` event with `return_code` -1; MCP: a result with
+  `isError: true`), and an int Python cannot write as text is sent as
+  `"<int too large for text: N bits>"`.
+- HOW-TO-USE, MCP `tools/call`: a failed agent, or a wrongly typed result, answers a
+  `result` with `isError: true` (not a JSON-RPC error); `-32603` is for an invocation that
+  raised or a failed trust check.
+- Tests, in `tests/test_large_return_codes.py`: `success=False` with an out-of-range
+  `return_code` gives the generic error and `invoke_failed` on both channels; with
+  `sys.set_int_max_str_digits(640)`, `json_safe` gives the marker for `10**640` and keeps
+  `10**639` (the limit is restored afterwards). No code changes.
+
+## 1.2.10 — 2026-11-06 a return_code too long to write as text no longer drops the event
+
+### Fixed
+
+- 1.2.9 said every audit event is strict JSON whatever its fields hold. It was not for an int
+  of more than 4300 digits: Python's default `sys.get_int_max_str_digits()` makes
+  `json.dumps` refuse to write one, and the shipped image does not change the limit. An
+  executor whose `return_code` was such an int (`10**4300`, `-(10**4400)`) passed the 1.2.9
+  check, and `invoke_complete` / `invoke_failed` was never sent on REST or MCP (only "audit
+  emission failed: Exceeds the limit (4300 digits)" was logged). Two layers now hold:
+  `invoker.checked_result` accepts a `return_code` only from -2^63 to 2^63 - 1 (a signed
+  64-bit integer); anything else is a wrongly typed result, so the REST job ends `failed`
+  with an `invoke_failed` event and MCP answers a result with `isError: true`. And
+  `audit.json_safe` turns any int it cannot write as text into
+  `"<int too large for text: N bits>"`, so an event always encodes.
+
+### Documentation
+
+- 1.2.9 said a wrongly typed `return_code` ends the job "as for a non-text `output`"; the
+  outcome is now stated: `failed` with an `invoke_failed` event on REST, and on MCP a
+  result with `isError: true` (not a JSON-RPC error).
+- HOW-TO-USE and SECURITY "Audit": the `return_code` range and the int marker; SECURITY's
+  "since 1.2.9" is now "since 1.2.10".
+- The `json_safe` docstring now says what happens to a str subclass, to a key that is not a
+  plain str (it becomes `"<class name>"`, so two such keys of one class collide) and to a
+  huge int.
+- Tests: `tests/test_large_return_codes.py` (the 4300/4301-digit and 64-bit boundaries on
+  REST and MCP, checked on the body actually POSTed; an int `success`; the `error` cut at
+  4095-16385 characters against a literal 4096; each `json_safe` docstring case: a cycle, a
+  str subclass, the correlation id, non-text keys). In `tests/test_hostile_results.py`,
+  `2**70` moves from the kept to the refused `return_code` values, and two tests are added: a
+  raising field read is described in `invoke_error` by its own error, and an object whose
+  `__class__` only claims to be an `InvocationResult` is refused.
+
+## 1.2.9 — 2026-11-06 executor results are read once; every audit event encodes
+
+### Fixed
+
+- 1.2.4 said every job reaches a terminal state, and SECURITY.md that every invocation
+  start and completion is POSTed as an event. Neither held for an executor result whose
+  fields misbehave. The REST and MCP handlers read `result.success` and
+  `result.return_code` again after the guarded `try`, and a result is operator code: an
+  `InvocationResult` subclass can make a field a property. One whose `success` read `True`
+  once and then raised left the REST job `running` with no closing event, and MCP answered
+  HTTP 500; one whose `return_code` raised ended the REST job `completed` with no closing
+  event (MCP: 500). `invoker.checked_result` now reads each field of the result exactly
+  once, inside the guarded `try` on both channels, and returns a plain copy; the handlers
+  read only the copy. A field read that raises ends the invocation as an exception does
+  (`failed`, `invoke_error`, MCP `-32603`).
+- Nothing checked `return_code`. NaN or an object there made httpx refuse the closing event
+  (it encodes with `allow_nan=False`), so `invoke_complete` was never sent and only "audit
+  emission failed" was logged. A `return_code` that is not a plain int or None (a bool, an int
+  subclass, a float, text, an object) is now a wrongly typed result: the REST job ends
+  `failed` with an `invoke_failed` event, and MCP answers a result with `isError: true`, as
+  for a non-text `output`. (An int of more than 4300 digits still passed: see 1.2.10.)
+- Every audit event is now strict JSON in UTF-8 whatever its fields hold
+  (`audit.json_safe`, applied by `build_audit_event` to every event): a lone surrogate
+  becomes U+FFFD, a non-finite float its text (`"nan"`, `"inf"`), any other non-JSON value
+  `"<class name>"`. A value can no longer make the POST fail and drop the event (except an
+  int too long to write as text, fixed in 1.2.10).
+- The `error` text of an audit event is cut to 4096 characters
+  (`audit.MAX_EVENT_ERROR_CHARS`), with `… (cut; <n> characters in all)` appended; before,
+  an exception text of any size went into `invoke_error` whole.
+- 1.2.8 said every invoke path passes an `interrupts` list. The paths pass one when they
+  describe the exception that ended the invocation; the calls without one (naming a wrongly
+  typed result) run inside the guarded `try`, so an interrupt raised there ends the job the
+  same way before it propagates.
+
+### Documentation
+
+- HOW-TO-USE: the `return_code` rule, one read of each result field, the cap on the event
+  `error`, how event values that cannot be encoded are sent, and that a
+  `BaseExceptionGroup` holding a `KeyboardInterrupt` is not re-raised (its own type
+  decides; a `KeyboardInterrupt` or `SystemExit` subclass is re-raised).
+- SECURITY "Audit": which events are sent, and the one closing event that is not.
+- Tests: `tests/test_hostile_results.py`; in `tests/test_hostile_exception_attributes.py`,
+  four new tests and two extended ones that pin the log lines a fallback would otherwise hide (the failure is logged
+  before an interrupt is re-raised, the interrupted line names the class, a `repr` returned
+  as a str subclass, a message whose `__str__` raises, an interrupt in the template fallback),
+  and subclass tests for `KeyboardInterrupt` and `SystemExit`.
+
+## 1.2.8 — 2026-11-05 exceptions whose attributes raise still end the work
+
+### Fixed
+
+- 1.2.7 said `text_safety.class_name` never raises and `describe_exception` catches every
+  `BaseException` from `__str__`. Both used `isinstance` to tell whether what they caught was
+  a `KeyboardInterrupt`, `SystemExit` or `GeneratorExit`, and `isinstance` reads the
+  object's `__class__`, which an exception can make raise. An `Exception` whose `__str__`
+  raised such an exception made the REST handler raise before the closing event (the job
+  ended `failed` with no `invoke_error`) and gave MCP a 500. The same `isinstance` decided
+  whether the invoking exception is re-raised (REST, MCP) and whether its closing event is
+  awaited (`audit.close_trail`), so a `BaseException` subclass whose `__class__` raises
+  gave no closing event and an MCP 500. Every such test now uses the exception's real type
+  (`text_safety.is_interrupt`, `issubclass(type(exc), ...)`), which never reads
+  `__class__`; an exception whose `__class__` only claims to be an interrupt is no longer
+  re-raised.
+- The REST handler logged the failure (`logger.exception`) before it sent `invoke_error`.
+  Formatting a traceback reads the exception's `__notes__` and its class's `__qualname__`
+  and `__module__`, and the standard library catches only `Exception` there, so an
+  exception whose `__notes__` (or whose metaclass's `__qualname__` or `__module__`) raised
+  any other `BaseException` ended the job with no `invoke_error`, and the `BaseException`
+  escaped. The closing event is now sent before anything is logged on every path (REST and
+  MCP; cancelled, `Exception` and other `BaseException`), and the REST traceback is rendered by
+  `text_safety.describe_traceback`, which falls back to one line naming the class and the
+  error.
+- A `__repr__` that raised a `BaseException` other than `Exception` crashed the MCP call
+  after `invoke_error` (`%r` in the log call; the log filter caught only `Exception`). MCP
+  now logs `text_safety.describe_repr`, and the log filter catches every `BaseException`.
+- 1.2.6 said a log call never raises. It now holds for everything a record can raise except
+  a `KeyboardInterrupt`, `SystemExit` or `GeneratorExit`, which propagates out of the log
+  call, as with the standard library's handlers. The helpers follow the same rule: given an
+  `interrupts` list they hand such an interrupt back and never raise (the invoke path
+  ends the job, closes the trail, then re-raises it; for which calls pass a list, see
+  1.2.9); with no list they let it
+  propagate instead of swallowing it, as `class_name` did before.
+- `class_name` replaces a lone surrogate in a class name with U+FFFD, so the
+  `interrupted: <class>` event can be encoded; no test covered this before.
+
+### Documentation
+
+- HOW-TO-USE: which parts of an exception the gateway reads, in what order, and exactly
+  what happens when one of them raises an interrupt.
+- ADMINISTRATOR: the log call's one exception (an interrupt propagates).
+- Tests: `tests/test_hostile_exception_attributes.py`, including the invoker's own failure
+  for an executor result whose class name cannot be read (`src/invoker.py`, both
+  wrongly typed result checks).
+
+## 1.2.7 — 2026-11-05 unnameable exceptions still end the work; timeout fallback
+
+### Fixed
+
+- 1.2.6 said `describe_exception` never raises, and that an executor's own `BaseException`
+  subclass ends the job `failed` with an `invoke_error` event. Neither held when the
+  exception's class name could not be read: a metaclass can make `__name__` raise, or return
+  an object that cannot be formatted. The REST handler read `type(exc).__name__` before it
+  set the job state (the job stayed `running`) or inside the closing event (no
+  `invoke_error`); MCP answered HTTP 500; `describe_exception` raised for an `Exception`
+  whose `__str__` raised and whose name could not be formatted. Every class name now comes
+  from `text_safety.class_name`, which falls back to `exception` (it could still raise:
+  see 1.2.8).
+- `describe_exception` caught only `Exception` from `__str__`. A `__str__` that raised any
+  other `BaseException` escaped it and left the REST job `running` (MCP: the call crashed).
+  It now catches every `BaseException`. A `KeyboardInterrupt`, `SystemExit` or
+  `GeneratorExit` raised while describing is handed back: the REST job ends `failed` and
+  the MCP call closes its audit trail with `invoke_error`, then the interrupt is re-raised.
+  The REST handler now sets the job state before it logs or describes anything.
+- `A2A_INVOKER_TIMEOUT_S=inf` (or `-inf`, `1e400`) raised an uncaught `OverflowError` on every
+  `subprocess` invocation (the job failed with "internal error"). A value that is not a
+  finite number now falls back to 300, as docs/ADMINISTRATOR.md says.
+
+### Documentation
+
+- HOW-TO-USE: what an unreadable class name and a raising `__str__` produce.
+- SECURITY "Known limitations": cancelling an invocation does not kill the `subprocess`
+  child.
+- Dated remarks about how earlier defects were found are removed from test docstrings and
+  SECURITY.md; the reasons stay, in neutral words.
+- Tests: `tests/test_unnameable_exceptions.py`.
+
+## 1.2.6 — 2026-11-05 unrenderable exceptions and log arguments still end the work
+
+### Fixed
+
+- 1.2.5 said every exception ends the job; it did not when the exception's text could not
+  be produced. An executor exception whose `__str__` raised, or returned a non-str, raised
+  again inside the REST handler (`str(exc)` for the log line and the audit event), so the
+  job stayed `running` with only `invoke_start`; MCP answered HTTP 500 with no
+  `invoke_error`. Both channels now describe the exception with
+  `text_safety.describe_exception`, which names the class when `str()` fails (it could
+  still raise: see 1.2.7 and 1.2.8) and replaces a lone surrogate with U+FFFD, so the closing `invoke_error` event can
+  also be sent when the exception text holds one.
+- The single-line log filter formatted each record itself, inside `Logger.handle`, which
+  catches nothing: a `%r` argument whose `repr` raised, or a template that did not match its
+  arguments, raised in the code that logged (MCP answered 500 after `invoke_error`). The
+  filter now falls back to one line naming the error and the template, and a log call does
+  not raise for an `Exception` (for the rest, see 1.2.8).
+- An `InvocationResult` whose `success` is not a bool (one whose `__bool__` raises) left the
+  REST job `running` and made MCP answer 500. The invoker now turns it into a failure with a
+  reference id, as for a non-text `output`.
+
+### Documentation
+
+- HOW-TO-USE said any request body holding a lone surrogate is refused with 422. That holds
+  for `prompt`, `context` and `caller_id`; a key the request does not define is ignored,
+  whatever it holds. The sentence now says so.
+- ADMINISTRATOR: a record that cannot be formatted is logged as one line (the log call's
+  one exception is in 1.2.8).
+- `A2A_INVOKER_TIMEOUT_S` (README, INSTALL, ADMINISTRATOR, `.env.example`) times the
+  `subprocess` executor only; a custom executor is not timed. The rows now say so.
+- Tests: `tests/test_unrenderable_exceptions.py` (including the lone-surrogate escape in the
+  log filter, which no shipped test covered).
+
+## 1.2.5 — 2026-11-05 every logger one line; every completed job readable; every exception ends the job
+
+### Security
+
+- **Log lines could still be forged through loggers outside the filter.** 1.2.4 put the
+  single-line filter on `src.main` and `src.adapters.mcp_bridge` only, and a logger-level
+  filter does not apply to other loggers. `src.invoker` logged an agent's stderr raw on the
+  default `subprocess` executor (an agent that echoes its task put the caller's prompt there),
+  and `src.audit` logged the audit sink's response body and error text raw, so CR, LF, NEL,
+  U+2028 or ESC in them started a forged record. Every module in `src/` now takes its logger
+  from `log_safety.get_logger`, which installs the filter on that logger.
+
+### Fixed
+
+- An executor `output` or `error` that is a `str` holding a lone surrogate (`"bad\ud800"`)
+  passed the type checks: the job ended `completed`, then the REST poll and the MCP call both
+  answered HTTP 500. The invoker, and the REST job itself, now require the text to encode as
+  UTF-8; otherwise the job ends `failed` with a reference id (`invoke_failed`), and MCP
+  returns a text tool error.
+- A JSON `"\ud800"` escape in a request body: REST answered 500 instead of 422 (the default
+  validation handler echoes the input, which cannot be encoded), and MCP answered 500 or sent
+  no audit event (`caller_id`). REST validation errors now replace a lone surrogate with
+  U+FFFD and answer 422; MCP refuses such a body with `-32700`.
+- An executor that raised a `BaseException` other than `CancelledError` (a custom subclass,
+  `GeneratorExit`, `KeyboardInterrupt`, `SystemExit`) left the REST job `running` with only
+  `invoke_start`, and MCP sent no closing event. The job now ends `failed`
+  (`agent invocation was interrupted (reference <id>)`) with an `invoke_error` event
+  (`error: interrupted: <class>`) on both channels. `KeyboardInterrupt`, `SystemExit` and
+  `GeneratorExit` are re-raised after that, so they are never swallowed; for `GeneratorExit`
+  the event is scheduled rather than awaited, because a closing coroutine must not suspend.
+  Any other `BaseException` is not re-raised: the job stays `failed` and MCP answers
+  `-32603`.
+- Tests: `tests/test_unencodable_loggers_baseexc.py`.
+
+## 1.2.4 — 2026-11-05 one-line log records; every job reaches a terminal state
+
+(Not for an executor result whose fields raise when read again, or whose `return_code` is
+not an int: see 1.2.9.)
+
+### Security
+
+- **The REST job log could still be forged.** The catch-all in `src/main.py` escaped its
+  message, but `logger.exception` appends a traceback whose last line repeats the raw
+  exception text, so a newline in it started a forged line. The MCP warning escaped only CR
+  and LF, so a custom `__repr__` could still emit NEL, U+2028, VT, FF, FS or an ANSI escape.
+  Both loggers now carry a filter (`src/log_safety.py`) that folds the traceback into the
+  message and escapes CR, LF, tab and every other non-printable character, so each record
+  renders as exactly one line with the traceback kept, escaped.
+
+### Fixed
+
+- An executor result whose `output` or `error` is not text (a dict, bytes, a number)
+  completed the REST job, but every poll of it answered HTTP 500, and MCP put the value into
+  a text content item. The invoker now turns it into a failure with a reference id, so the
+  job ends `failed` with `invoke_failed` and MCP returns a text tool error; the REST job
+  also checks the types itself.
+- An executor that raised `asyncio.CancelledError` (a `BaseException`) left the REST job
+  `running` with only `invoke_start`, and MCP closed no audit trail. The job now ends
+  `failed` (`agent invocation was cancelled (reference <id>)`) with an `invoke_error` event
+  whose `error` is `cancelled`; MCP returns `-32603` with the same event. A real
+  cancellation of the task (shutdown) still propagates after the event is sent.
+- Tests: `tests/test_log_lines_and_job_states.py`.
+
+## 1.2.3 — 2026-11-04 hide flag validated; broken executors end the job
+
+### Config migration — read before upgrading
+
+- **`externally_callable` is validated at startup.** Only a YAML boolean (`true` or `false`,
+  unquoted) is accepted; any other value (`"false"`, `"no"`, `"0"`, `""`, `0`, `null`) now
+  stops the gateway with a message naming the agent. Before, the field was read by truthiness,
+  so a quoted `"false"` loaded the agent as callable: an agent meant to be hidden was
+  published on the agent card and answered to any key. Absent still means `true`.
+
+### Fixed
+
+- A custom executor that returns something other than an `InvocationResult` (for example
+  `None`) left the REST job `running` forever with no closing audit event, and gave a bare
+  HTTP 500 on MCP. The invoker now turns such a return into a failure with a reference id
+  (logged server-side), so the REST job ends `failed` with `invoke_failed`, and MCP returns a
+  tool error. The REST job also checks the type itself, so it ends `failed` with
+  `invoke_error` even if the invoker is replaced.
+- The MCP bridge logged the raw exception text of a failed invocation; CR/LF in it could
+  forge log entries. It is now logged on one line.
+- docs/HOW-TO-USE.md: the MCP `initialize` example showed `serverInfo.version` "1.0.0"; it
+  reports the release version. A test now pins every version in the guide's JSON examples.
+
+## 1.2.2 — 2026-11-04 exception text no longer reaches callers
+
+### Security
+
+- A REST job that died on an unexpected executor exception returned `internal error: <exception
+  text>` in its `error` field to any API-key holder polling the job, and the shipped
+  `subprocess` executor's catch-all returned the bare exception text the same way (REST job
+  `error` and MCP result text). Exception text can carry file paths, upstream URLs and other
+  internals. Both now return a generic message with a reference id
+  (`internal error (reference <id>); the detail is in the gateway log` /
+  `agent invocation failed (reference <id>); the detail is in the gateway log`); the detail
+  is logged server-side under that id, and the REST `invoke_error` audit event carries it as
+  `error` plus the id as `error_id`. Stderr of a command that exits non-zero is still returned
+  as before. Tests: `tests/test_error_exposure.py`.
+
+## 1.2.1 — 2026-11-04 release-audit fixes
+
+### Config migration — read before upgrading
+
+- **`trust_level` is validated at startup.** Any value other than exactly `standard` or
+  `elevated` (for example `Elevated`, `elevated ` or `admin`) now stops the gateway with a
+  message naming the agent. Before, such a value loaded and was treated as `standard`, so an
+  agent meant to need an elevated key answered to any key. Fix the spelling in your registry
+  before you restart.
+- **`/docs`, `/redoc` and `/openapi.json` are no longer served.** FastAPI served them without
+  authentication. The schema is still generated in-process by `app.openapi()`.
+
+### Fixed
+
+- `deploy/run-gateway.sh` refused every env file on Linux, mode 600 included, and exited 78.
+  It ran BSD `stat -f '%Lp'` first; on GNU coreutils `-f` means `--file-system`, so the
+  file-system report printed on stdout was captured as the mode. It now runs GNU
+  `stat -c '%a'` first (BSD `stat -c` fails with nothing on stdout). Tested with GNU-like and
+  BSD-like `stat` doubles and the host's own `stat` (`tests/deploy/test-run-gateway.sh`).
+- A REST job that died on an unhandled exception emitted no closing audit event. It now emits
+  `invoke_error` (`external.agent_failed`, channel `rest`), as the MCP path already did.
+- The MCP bridge now enforces the `inputSchema` it publishes: `arguments` must be an object
+  with only `prompt`, `context` and `caller_id`, with the REST limits (`prompt` 1-100000
+  characters, `context` at most 100000, `caller_id` at most 256). A violation is JSON-RPC
+  `-32602`. Before, prompt, context and caller_id were unbounded over MCP.
+- The MCP bridge returned HTTP 500 for a body that is not valid JSON and for non-object
+  `arguments`. They are now `-32700` and `-32602`.
+- MCP `serverInfo.version` was hard-coded `1.0.0`; it now reports `src/__init__.py`.
+- CI ignored test failures (`pytest -q || echo ::warning::`). The test step is now blocking,
+  and CI installs the hash-locked `requirements-dev.txt` instead of an unpinned `pytest`.
+
+### Docs
+
+- Corrected to what the code does: the example registry no longer says elevated trust needs an
+  `X-Trust-Level` header (the header is never read; `ELEVATED_API_KEYS` is the control) and
+  points at `registry/capabilities.conductor.yaml` instead of an `examples/` registry that
+  does not exist; HOW-TO-USE describes the real audit event shape (there is no `actor`
+  field) and the MCP argument checks; application logs go to stderr, not stdout; the echo
+  executor prefixes `[echo executor] agent=<id>`; entries are reachable unless
+  `externally_callable: false`; which settings are read at import and which per call; the
+  `examples/README.md` echo smoke test sets `API_KEYS`; INSTALL no longer quotes a stale
+  test count.
+- SECURITY.md lists the rate limiter's per-`caller_id` memory growth as a known limitation.
+- The conductor registry drift test reads the plugin sources from
+  `CONDUCTOR_DEV_AGENTS_DIR` / `CONDUCTOR_KERNEL_AGENTS_DIR` instead of a fixed home-directory
+  layout, and the retired-deployment-value test holds its denylist as SHA-256 digests.
+  Two agent descriptions in the conductor registry no longer name private tooling.
+
+## 1.2.0 — 2026-10-29 dogfood port
+
+This release merges the A2A-join work (previously on the `feat/a2a-join` branch) and is the
+version the maintainer's own deployment runs. The code is unchanged from the build that has
+been running in production since 2026-09-14; the additions below are packaging and docs.
+
+### Config migration — read before upgrading
+
+- **Every registry entry now needs a non-empty `capabilities` list.** It names the task types
+  the agent serves (`code_review`, `threat_modeling`, …) and is what callers filter discovery
+  on, by exact string match. A registry with an entry that has no `capabilities`, an empty
+  list, a blank item or a duplicate item **fails at startup** with a message naming the
+  agent. Add the field to every entry in your own registry before you restart.
+  `allowed_tools` is unchanged and stays a separate field.
+- **Audit events have a new wire shape.** Events now follow the
+  `bulletproof-event-router` contract: top-level `category`, `type`, `payload`, `source`,
+  `timestamp`, `correlation_id` (= the job id). Invocations map to `external.agent_invoked`,
+  `external.agent_completed` and `external.agent_failed`. The gateway's own category is kept
+  as `payload.gateway_category` and the caller as `payload.caller_id`. A custom sink that
+  parsed the old `actor` / `extra` fields must be updated.
+- **MCP tool names for plugin-qualified agent ids changed.** An id such as
+  `conductor-dev:conductor-architect` is published in `tools/list` as
+  `conductor-dev__conductor-architect`, because MCP clients reject `:` in tool names.
+  `tools/call` accepts either form, so existing callers that use the raw id keep working.
+
+### Added
+
+- `python -m src` starts the gateway: it loads `./.env` when the file exists (variables
+  already in the environment win) and listens on `HOST` / `PORT` (defaults `0.0.0.0` /
+  `8100`; an invalid `PORT` exits with status 2). The README "Run it" steps use it; before
+  this, they copied `.env` but started plain uvicorn, which never read it, so every
+  authenticated route returned 500. `uvicorn src.main:app` still works and still does not
+  load `.env`.
+- `registry/capabilities.conductor.yaml`: an optional 36-agent registry for the Claude Code
+  conductor plugin suite (17 `conductor-dev`, 19 `conductor-kernel`, 7 elevated), addressed
+  by full plugin-qualified ids. Select it with `A2A_REGISTRY_PATH`. It replaces the stale
+  15-agent `examples/capabilities.conductor.yaml`, which is removed.
+- `capabilities` field on registry entries, published on the public agent card
+  (`/.well-known/agent.json`) and on `GET /api/v1/agents`.
+- `deploy/launchd/` and `deploy/systemd/` service examples for running the gateway on a host
+  that has your agent runtime installed (the case the Docker image cannot cover), plus a
+  health watchdog script that restarts the service when `/health` stops answering 200.
+- `CHANGELOG.md` and a single version source (`src/__init__.py`), with a test that keeps
+  `/health`, the agent card, OpenAPI and this file in step.
+- `.gitignore` now covers orchestration artefacts (`conductor-state*.json`,
+  `BRD-tracker*.json`, `completeness-report-*.json`, `conductor-last-status.txt`,
+  `claude_progress.txt`, `.conductor/`, `.conductor-cache/`) so they cannot be committed
+  from a fresh clone.
+
+### Changed
+
+- `allowed_tools` is no longer published on the unauthenticated agent card; it remains on
+  the authenticated `GET /api/v1/agents`. The tool list tells an anonymous reader which
+  agents can execute commands or write files.
+- Agent descriptions in the shipped registries describe what an agent does, not what it runs.
+
+### Registry example values
+
+- `registry/capabilities.conductor.yaml` no longer carries one deployment's settings:
+  `gateway_port` is the default `8100`, and the memory MCP tools in `allowed_tools` use the
+  example server name `mcp__memory__*`. MCP server names are deployment-specific; rename them
+  to match your MCP configuration (the file's header explains this). `allowed_tools` is
+  advisory, so this changes no gateway behaviour. `tests/test_registry_placeholders.py` pins
+  these placeholders (port 8100 in every shipped registry and `.env.example`, MCP servers
+  limited to the documented examples) so a deployment's own values cannot return unnoticed.
+
+### Security and packaging
+
+- **`requirements.txt` is now a hash-pinned lock.** The ranges moved to `requirements.in`
+  (and `requirements-dev.in`); `requirements.txt` / `requirements-dev.txt` are compiled from
+  them with hashes. `pip install -r requirements.txt` is unchanged for users but now installs
+  exact, verified versions, and `trivy fs` / Code Hardener can scan them (the range-only file
+  scanned as "not scanned"). To change a dependency, edit the `.in` file and regenerate (the
+  command is in each lock's header).
+- **Docker image:** base `python:3.11-slim` → `python:3.12-slim`; pending Debian updates
+  applied at build; dependencies installed with `--require-hashes`; `curl` no longer installed
+  (the `HEALTHCHECK` uses Python's `urllib.request`); `pip` uninstalled after install.
+  `trivy image --severity HIGH,CRITICAL`: 50 HIGH (1.1.0-style image) → 44 HIGH, 0 fixable,
+  0 in Python packages. The 44 are Debian base-package CVEs with no upstream fix, listed in
+  `docs/SECURITY-ACCEPTED-RISK.md`. `docs/SBOM.md` no longer claims "0 critical / 0 high"
+  for the image.
+
+### Fixed
+
+- Audit sink: follows redirects, logs the sink's rejection body, and treats an empty,
+  non-numeric, zero or negative `A2A_AUDIT_TIMEOUT_S` as the 1.5 s default instead of failing
+  at import or disabling the timeout.
+- `deploy/gateway-health.sh` logged `restart exit=0` after every restart, even a failed one,
+  because the timestamp's command substitution reset `$?`. It now logs the restart command's
+  real exit status and exits with it. `A2A_GATEWAY_RESTART_CMD` replaces the built-in
+  launchd/systemd restart with an executable of your own; `tests/deploy/test-gateway-health.sh`
+  uses it to test the restart path without touching a service manager.
+- Test suite: removed a class-scoped fixture warning and ambiguous parametrize ids.
+- README: the registry example now includes `capabilities`, without which it would not load
+  under 1.2.0; the stale "15-agent registry in `examples/`" pointer now names
+  `registry/capabilities.conductor.yaml`.
+
+### Docs
+
+- `SECURITY.md` states that trust tiers are assigned by an agent's purpose, not by its
+  capability, and that elevated trust is derived from the API key, never from a
+  caller-supplied header.
+- README, `docs/` and `examples/README.md` describe the conductor registry, MCP tool naming,
+  key-derived elevated trust and host-run deployment.
+- `docs/a2a-gateway.cyclonedx.json` is regenerated for 1.2.0 from the hash-pinned lock
+  (root component `bulletproof-a2a-gateway` 1.2.0, 23 components).
+- `deploy/README.md` no longer names a release tag that may not exist yet: it lists the
+  tags with `git tag -l 'v*'`, pins one, and says to stay on the default branch until the
+  first release is tagged.
+
+### Known gaps
+
+- The slide deck (PDF) and explainer video in `media/` describe 1.1.0 and have not been
+  regenerated for 1.2.0; `media/system-overview.md` is current.
+
+## 1.1.0 — 2026-07-27
+
+Baseline OSS release: authenticated, rate-limited, audited agent invocation over REST, the A2A
+agent card and an MCP bridge; YAML capability registry; `subprocess` and `echo` executors;
+non-root Docker image.

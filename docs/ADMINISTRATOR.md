@@ -1,0 +1,192 @@
+# Administrator Guide — bulletproof-a2a-gateway
+
+Operational reference for running, configuring, and securing the gateway.
+
+## Configuration (environment variables)
+
+The gateway is env-driven. Started with `python -m src`, it loads `./.env` when that file
+exists; variables already in the process environment take precedence. Started with
+`uvicorn src.main:app` (or `deploy/run-gateway.sh`), `.env` is not loaded by the app — export
+the vars into the process environment (see [INSTALL.md](INSTALL.md)).
+
+| Variable | Default | Used by | Purpose |
+|----------|---------|---------|---------|
+| `API_KEYS` | *(empty)* | `src/auth.py` | **Required.** Comma-separated API keys callers present via `X-API-Key`. With none set, every authenticated route returns `500 No API keys configured on server`. |
+| `ELEVATED_API_KEYS` | *(empty)* | `src/auth.py` | Comma-separated list of API keys authorised for `trust_level: elevated` agents; a subset of `API_KEYS`. Empty means **no key** may invoke an elevated agent. |
+| `HOST` | `0.0.0.0` | `src/__main__.py` | Bind address for `python -m src` (with plain `uvicorn`, pass `--host`). |
+| `PORT` | `8100` | `src/__main__.py` | Listen port for `python -m src` (with plain `uvicorn`, pass `--port`); must be 1-65535. The Dockerfile exposes and serves on 8100. |
+| `RATE_LIMIT_RPM` | `60` | `src/rate_limiter.py` | Per-caller requests per minute. Read at import; restart to change. Non-numeric or `< 1` values log a warning and fall back to 60. |
+| `A2A_REGISTRY_PATH` | `registry/capabilities.yaml` | `src/agents.py` | Override the agent registry file location. |
+| `A2A_INVOKER_EXECUTOR` | `subprocess` | `src/invoker.py` | Which executor runs an agent: `subprocess` or `echo`. |
+| `A2A_INVOKER_TEMPLATE` | *(empty)* | `src/invoker.py` | **Required for `subprocess`.** The command line that runs an agent. See [Agent execution model](#agent-execution-model). |
+| `A2A_INVOKER_TIMEOUT_S` | `300` | `src/invoker.py` | Seconds before a `subprocess` invocation is killed (custom executors are not timed). Invalid values fall back to 300. |
+| `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | `src/audit.py` | Where audit events are POSTed. |
+| `A2A_AUDIT_TIMEOUT_S` | `1.5` | `src/audit.py` | Audit HTTP timeout (seconds). Best-effort; failures never block invokes. |
+
+### Generating API keys
+
+```bash
+python3 -c "import secrets; print(secrets.token_urlsafe(32))"
+```
+
+Set multiple keys by comma-separating: `API_KEYS=key1,key2,key3`. Keys are trimmed of
+whitespace on load. There is no per-key *identity*, and scoping is limited to the trust-level
+mechanism below — any valid key can invoke any `standard` agent, and only keys also listed in
+`ELEVATED_API_KEYS` can invoke an `elevated` one.
+
+## Managing the agent registry
+
+`registry/capabilities.yaml` is the **source of truth**. To add, remove, or change an agent,
+edit the YAML and **restart** the gateway (the registry loads once at import time in
+`src/agents.py`). Do not edit `src/agents.py` for registry changes.
+
+Each agent entry supports:
+
+| Key | Type | Default | Meaning |
+|-----|------|---------|---------|
+| `agent_id` | string | — | The identifier callers use. Substituted into `{agent_id}` in the invoker template. |
+| `description` | string | — | Human-readable; surfaced in discovery + MCP `tools/list`. |
+| `externally_callable` | bool | `true` | If `false`, the agent is **skipped** at load and is unreachable. This is the outside-world allowlist. Only a YAML boolean (`true`/`false`, unquoted) is accepted; any other value (`"false"`, `0`, `"no"`) fails at startup. |
+| `trust_level` | `standard`\|`elevated` | `standard` | `elevated` additionally requires the caller's key to be listed in `ELEVATED_API_KEYS`. Any other value (including `Elevated` or a trailing space) fails at startup. |
+| `capabilities` | list | **required** | The task types the agent serves (`code_review`, `threat_modeling`). Published on the **public** agent card and matched by callers with an **exact string comparison**, so treat it as a controlled vocabulary and reuse terms across agents. A missing or empty list **fails at startup** — see below. |
+| `allowed_tools` | list | `[]` | Advisory metadata: the tools the agent reaches for. Published on the **authenticated** `GET /api/v1/agents` only, never on the public card. **Not enforced by the gateway** — enforcement belongs to your agent runtime. |
+| `max_tokens` | int | `16384` | Advisory budget surfaced in discovery/MCP annotations. |
+
+The shipped `registry/capabilities.yaml` contains **three example entries** to be replaced with
+your own agents. For Claude Code deployment, `registry/capabilities.conductor.yaml` is an
+auto-generated registry containing **36 plugin-qualified conductor agents** (17 from conductor-dev,
+19 from conductor-kernel, with 7 marked elevated for mutation). Load it by setting
+`A2A_REGISTRY_PATH=registry/capabilities.conductor.yaml`. It is the only shipped conductor
+registry; [`examples/README.md`](../examples/README.md) covers the matching invoker template.
+
+## Trust levels
+
+- **standard** — invocable by any caller with a valid `X-API-Key`.
+- **elevated** — additionally requires the caller's key to appear in `ELEVATED_API_KEYS`.
+
+Enforced on **both** paths: REST returns `403`, MCP returns JSON-RPC `-32603`. Put any agent
+that writes files or mutates state behind `elevated`. Trust is read from the presented
+credential, so it *is* authorization: a caller-supplied `X-Trust-Level` header is never read,
+and forging `X-Trust-Level: elevated` does not elevate anything. With `ELEVATED_API_KEYS`
+empty, elevated agents are registered and discoverable but invocable by nobody.
+
+## Rate limiting
+
+`src/rate_limiter.py` is an in-memory sliding-window limiter keyed by `caller_id`, sized by
+`RATE_LIMIT_RPM` requests per 60 s. Because state is in-process:
+
+- Limits are **per replica**, not global. Behind a load balancer, effective limits scale with
+  replica count.
+- State resets on restart.
+- A caller that omits/reuses `caller_id` shares a bucket. Callers should send a stable, unique
+  `caller_id`.
+
+## Audit / observability
+
+Audit events are POSTed to `A2A_AUDIT_EVENT_ROUTER_URL`. Any HTTP endpoint that accepts a JSON
+body works; [bulletproof-event-router](https://github.com/bulletproofsoftware-ai/bulletproof-event-router)
+is one such sink. Emission is best-effort with a 1.5 s timeout; failures are logged at WARNING
+and never affect invocations. With no sink reachable, audit events are effectively dropped
+(with warnings in the gateway log).
+
+Events carry the caller id, agent id, job id, trust level, and prompt *length* — not prompt
+content.
+
+Application logs go to stderr at INFO (`logging.basicConfig` in `src/main.py`). An unexpected
+executor exception is logged here with a reference id; the caller sees only that id, never the
+exception text, so search the log for the id a caller reports. Every logger in `src/`
+(`src.main`, `src.adapters.mcp_bridge`, `src.invoker`, `src.audit`, `src.agents`,
+`src.rate_limiter`) renders every record as one line: a traceback is folded into
+the message with `\n` between its lines, and CR, LF, tab and every other non-printable
+character (NEL, U+2028, VT, FF, ANSI escapes, lone surrogates) is escaped, so exception text,
+an agent's stderr or the audit sink's response body cannot forge a log entry
+(`src/log_safety.py`). The filter is on each logger, not on a handler, so it holds whatever
+handlers the host process installs. A record whose message cannot be formatted (a
+template that does not match its arguments, an argument whose `repr` raises) is logged as one
+line naming the error and the template, and a record whose traceback cannot be formatted as
+one line naming the error. The log call does not raise, as with the standard library, with
+the same one exception: a `KeyboardInterrupt`, `SystemExit` or `GeneratorExit` raised while
+rendering the record propagates, so it is never swallowed. Records from other libraries (uvicorn, httpx) are not filtered.
+
+## Agent execution model
+
+The gateway is agent-runtime agnostic. An **executor** turns a request into an invocation,
+selected with `A2A_INVOKER_EXECUTOR`:
+
+- **`subprocess`** (default) — renders `A2A_INVOKER_TEMPLATE` and runs it as an async
+  subprocess with an `A2A_INVOKER_TIMEOUT_S` (default 300 s) timeout.
+- **`echo`** — returns the rendered prompt without executing anything. Use it to smoke-test
+  auth, rate limiting, discovery, and the MCP bridge before an agent runtime exists.
+
+`A2A_INVOKER_TEMPLATE` is a command line containing any of `{agent_id}`, `{prompt}`, and
+`{context}`:
+
+```bash
+A2A_INVOKER_TEMPLATE='my-agent-cli --name {agent_id} --prompt {prompt}'
+```
+
+The template is tokenised with `shlex.split` **before** substitution and executed via
+`create_subprocess_exec`, never through a shell — a prompt cannot inject extra arguments.
+Omitting `{prompt}` writes the prompt to the command's stdin instead.
+
+See [`examples/README.md`](../examples/README.md) for worked configurations, including the
+Claude Code conductor agents and how to register a custom executor in Python.
+
+Operational implications:
+
+- Whatever binary your template names **must be installed and on `PATH`** in the gateway's
+  runtime environment. The Docker image contains only the gateway.
+- Each invocation spawns a subprocess — concurrency and host resources bound throughput.
+- Timeouts return a `failed` job / MCP error.
+
+## Security posture
+
+- **Non-root container.** The image runs as `appuser` (uid 10001).
+- **Least-privilege CI.** GitHub Actions workflow uses `permissions: contents: read` and pins
+  actions to commit SHAs.
+- **No secrets in the tree.** `gitleaks` scan is clean (see [scan/scan-report.md](scan/scan-report.md)).
+- **Bring your own transport security.** The gateway speaks plain HTTP; terminate TLS at a
+  reverse proxy / ingress in production. API keys are bearer-equivalent — protect them in
+  transit and at rest.
+
+## Design limits
+
+These are properties of the current design, not defects awaiting a fix. Plan around them:
+
+1. **Jobs are in-memory and single-process.** No persistence, no cross-replica sharing. A
+   restart loses in-flight and completed job records.
+2. **Rate-limit state is per-process.** Behind a load balancer the effective limit is
+   `RATE_LIMIT_RPM × replicas`. Enforce a global limit at the ingress if you need one.
+3. **`caller_id` is self-asserted.** It identifies a caller for rate-limiting and audit
+   correlation; it is not authenticated.
+4. **API keys are coarsely scoped.** Scoping is one bit wide: any valid key reaches any
+   `standard` agent, and any key listed in `ELEVATED_API_KEYS` reaches *every* `elevated`
+   agent. There is no per-agent scoping, no expiry, and no revocation list beyond editing the
+   two variables and restarting. Terminate finer-grained authorization in front of the gateway.
+5. **`allowed_tools` is advisory, and it is not public.** The gateway publishes it on the
+   authenticated `GET /api/v1/agents` but does not enforce it; your agent runtime must. It is
+   kept off `GET /.well-known/agent.json`, which takes no authentication, because the tool list
+   is what tells an unauthenticated reader which agents can execute commands or write files.
+6. **`capabilities` is required and matched exactly.** Callers filter discovery with a literal
+   string comparison against this list. A registry that omits it does not start — an empty list
+   would make an agent match *no* filter rather than every filter, which fails silently at the
+   caller instead of loudly at the operator.
+7. **Job results are readable by any valid key** that knows the job id (UUID4).
+
+The registry, `RATE_LIMIT_RPM` and the audit settings are read once at import; the invoker
+settings and the API keys are read from the environment on each call. A process's environment
+is fixed when it starts, so **restart the gateway** after changing any of them.
+
+## Prior known gaps, now closed
+
+Earlier releases documented these; they are fixed as of the current `main`:
+
+- The port story is unified on **8100** across `.env.example`, README, Dockerfile, and registry.
+- `RATE_LIMIT_RPM` is read by the limiter.
+- `AUDIT_DB_PATH` is removed — no local DB was ever written and audit is HTTP-only.
+- Elevated trust is enforced on the REST invoke path as well as MCP.
+- `/health.version` reports the same version the app declares.
+
+## License
+
+Apache-2.0 © 2026 bulletproofsoftware-ai. See [LICENSE](../LICENSE) and [NOTICE](../NOTICE).

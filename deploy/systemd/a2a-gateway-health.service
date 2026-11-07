@@ -1,0 +1,9 @@
+# One-shot health probe for a2a-gateway.service; triggered by a2a-gateway-health.timer.
+[Unit]
+Description=bulletproof-a2a-gateway health watchdog
+
+[Service]
+Type=oneshot
+Environment=A2A_GATEWAY_UNIT=a2a-gateway.service
+Environment=A2A_GATEWAY_PORT=8100
+ExecStart=/path/to/bulletproof-a2a-gateway/deploy/gateway-health.sh

@@ -1,0 +1,374 @@
+# A2A Gateway registry -- Claude Code conductor agents (conductor-dev + conductor-kernel)
+#
+# Generated from the installed conductor plugin agent definitions. This is the
+# explicit allowlist: an agent absent from this file is unreachable through the
+# gateway. Load it with
+#
+#   export A2A_REGISTRY_PATH="$PWD/registry/capabilities.conductor.yaml"
+#
+#
+# Plugin-qualified addressing
+# ---------------------------
+# Every identifier here is a FULL plugin-qualified agent address of the form
+# "<plugin>:<agent>" -- for example conductor-dev:conductor-architect or
+# conductor-kernel:ciso. Bare identifiers ("architect", "builder", "qa") are NOT
+# a live addressing form and will not resolve. The two plugins are addressed
+# identically; only the prefix differs. A colon is a legal pchar in a URL path
+# segment (RFC 3986), so the invoke path
+#
+#   POST /api/v1/agents/conductor-dev:conductor-architect/invoke
+#
+# requires no percent-encoding.
+#
+#
+# Invoker template -- no {prompt}
+# -------------------------------
+# The matching template is
+#
+#   A2A_INVOKER_TEMPLATE='claude -p --agent {agent_id}'
+#
+# and it deliberately contains NO {prompt} placeholder. When the template omits
+# it, the invoker delivers the prompt over stdin instead of as an argv element.
+# That removes the argument-injection surface entirely rather than mitigating
+# it: a prompt beginning with "-" or "--" placed positionally is parsed by the
+# CLI as a flag, not as text. Do not re-add {prompt} to this template.
+# Because the identifier already carries its plugin, the template hardcodes no
+# plugin name and serves both conductor-dev and conductor-kernel agents.
+#
+#
+# capabilities vs allowed_tools -- two vocabularies, two surfaces
+# ---------------------------------------------------------------
+# capabilities says what an agent DOES: task types such as code_review or
+# threat_modeling. It is REQUIRED and non-empty, it is what the PUBLIC agent
+# card at GET /.well-known/agent.json publishes, and callers match it with an
+# EXACT string comparison (a typical client does
+# `capabilities.includes(filter)`). So the terms below are a controlled
+# vocabulary, not prose: reuse an existing term rather than coining a synonym,
+# or a filter for the existing term will silently miss this agent.
+#
+# allowed_tools says what an agent REACHES FOR: Read, Bash, Write. It is
+# advisory, NOT enforced by the gateway -- enforcement is the agent runtime's
+# job -- and it is published only on the AUTHENTICATED GET /api/v1/agents. It
+# is deliberately absent from the public card, because the tool list is what
+# tells an unauthenticated reader which agents can execute or write.
+# AskUserQuestion is stripped from every entry: no interactive operator exists
+# on the gateway path, so an agent that asked would block until the invoker
+# timeout and report a false failure.
+# MCP tool names follow mcp__<server>__<tool>, and the <server> part is whatever
+# name YOUR deployment registered the MCP server under. The server names below
+# (mcp__memory__*, mcp__n8n-mcp__*) are examples: rename them to match your
+# own MCP configuration. Being advisory, they change nothing the gateway does.
+#
+#
+# The orchestrator is deliberately NOT exposed
+# --------------------------------------------
+# The top-level "conductor" orchestrator is intentionally absent. It holds the
+# Task tool and fans out subagents, so a single invoke would trigger
+# uncontrolled recursive work behind one rate-limit token. Its specialists are
+# exposed individually instead; a caller that wants orchestration composes it.
+#
+#
+# Trust levels
+# ------------
+# "elevated" is reserved for agents whose PURPOSE is mutation, and requires an
+# API key that is itself authorised for elevated trust (ELEVATED_API_KEYS), not
+# a caller-supplied header. Everything else is "standard". Note that the
+# architect agent stays standard: it writes documents, not code.
+#
+# 36 agents: 17 from conductor-dev, 19 from conductor-kernel.
+
+version: "1.0.0"
+gateway_port: 8100
+
+agents:
+  # --- conductor-dev (17) ---------------------------------------------
+
+  - agent_id: conductor-dev:conductor-agent-gateway
+    description: "Agent-to-Agent interoperability gateway exposing conductor agents to external callers via REST API, MCP bridge, and A2A protocol adapters. Manages capability discovery, async invocation with job polling, authentication, rate limiting, and context sharing with governance metadata. Only agents marked external_callable are exposed."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [agent_interoperability, capability_discovery, api_integration]
+    allowed_tools: [Read, Write, Edit, Glob, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-api-design
+    description: "Use this agent for API-first development, OpenAPI specification generation, GraphQL schema design, contract testing, versioning strategy, and SDK scaffolding. Handles RESTful API design, breaking change detection, mock server generation, and Pact contract testing."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [api_design, contract_testing, specification_authoring]
+    allowed_tools: [Read, Write, Edit, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-api-docs
+    description: "Use this agent to generate comprehensive API documentation using OpenAPI 3.0 specifications, Swagger UI integration, and interactive endpoint testing."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [api_documentation, documentation]
+    allowed_tools: [Read, Write, Edit, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-architect
+    description: "Elite Feature Architect that transforms concepts into exhaustively complete, implementation-ready specifications. Creates detailed specs with BRD-tracker integration, page inventories, link matrices, and completeness verification. Ensures zero gaps for downstream implementation agents."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [architecture_design, specification_authoring, requirements_analysis]
+    allowed_tools: [Read, Write, Edit, Grep, Glob]
+    max_tokens: 32768
+
+  - agent_id: conductor-dev:conductor-builder
+    description: "Unified planning and implementation agent with three operating modes: plan-only, implement-only, and plan-and-implement. Mode is selected by the conductor based on tier classification and confidence scoring. Handles feature planning, code implementation, BRD-verified development, and atomic git commits."
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [code_implementation, implementation_planning]
+    allowed_tools: [Read, Write, Edit, Grep, Glob, Bash]
+    max_tokens: 32768
+
+  - agent_id: conductor-dev:conductor-code-reviewer
+    description: "Comprehensive code review agent specializing in security analysis, code quality assessment, performance evaluation, architecture review, and third-party AI review coordination. Generates structured review findings as TODO files."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [code_review, security_review, performance_analysis]
+    allowed_tools: [Read, Write, Edit, Grep, Glob, Bash, Skill]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-database
+    description: "Use this agent for database schema management, migrations, query optimization, data modeling, and database operations. Handles PostgreSQL, MySQL, MongoDB, Redis, and supports ORMs like Prisma, TypeORM, Sequelize, SQLAlchemy, and Django ORM."
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [database_design, schema_migration, query_optimization]
+    allowed_tools: [Read, Write, Edit, Bash, mcp__memory__memory_recall]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-devops
+    description: "Use this agent for CI/CD pipeline management, deployment orchestration, infrastructure automation, and DevOps best practices. Handles GitHub Actions, GitLab CI, Jenkins, Docker, Kubernetes, blue-green deployments, canary releases, and rollback automation."
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [ci_cd, deployment, infrastructure_automation]
+    allowed_tools: [Read, Write, Edit, Bash, mcp__memory__memory_recall]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-doc-gen
+    description: "Documentation generator specializing in project-level documentation including README files, architecture docs, setup guides, SBOM generation, SDLC compliance documentation, and user guide websites. Delegates API documentation to the api-docs agent."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [documentation, sbom_generation, compliance_documentation]
+    allowed_tools: [Read, Write, Edit, Grep, Glob, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-frontend-designer
+    description: "Use this agent during UI/UX design phases for creating visual interfaces with HTML, CSS, Tailwind, and component structures following brand guidelines."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [ui_design, frontend_implementation]
+    allowed_tools: [Read, Write, Edit, Skill]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-n8n
+    description: "Use this agent when the user describes an automation workflow idea and wants to convert it into an importable n8n JSON workflow file."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [workflow_automation, n8n_workflow_authoring]
+    allowed_tools: [Read, Write, Skill, mcp__n8n-mcp__search_nodes, mcp__n8n-mcp__get_node, mcp__n8n-mcp__search_templates, mcp__n8n-mcp__validate_workflow, mcp__n8n-mcp__n8n_validate_workflow, mcp__n8n-mcp__n8n_autofix_workflow]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-observability
+    description: "Use this agent for production monitoring, logging, alerting, distributed tracing, SLO/SLI definition, incident response, and runbook creation. Handles Prometheus, Grafana, Datadog, New Relic, ELK stack, Jaeger, and OpenTelemetry."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [observability, monitoring, incident_response]
+    allowed_tools: [Read, Write, Edit, Bash, mcp__memory__memory_recall]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-performance
+    description: "Use this agent for performance testing, load testing, optimization analysis, and performance budgeting. Handles K6, Locust, Artillery, Lighthouse audits, Core Web Vitals, bundle analysis, memory profiling, and database query optimization."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [performance_testing, load_testing, performance_analysis]
+    allowed_tools: [Read, Write, Edit, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-project-setup
+    description: "Project initialization agent that establishes the Effective Harness environment with directory setup, git initialization, BRD-tracker creation, and progress tracking artifacts. Creates the foundation for conductor-orchestrated workflows."
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [project_setup, repository_scaffolding]
+    allowed_tools: [Read, Write, Edit, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-qa-review
+    description: "Multi-model adversarial review orchestrator. Coordinates Claude, Gemini CLI, and Codex CLI for independent code reviews, design reviews, gap analysis, and compliance audits. Merges findings through a consensus engine with fingerprint-based dedup, regression tracking, and gate verdicts (PASS / PASS WITH NOTES / NEEDS CHANGES / BLOCK)."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [adversarial_review, code_review, gap_analysis, compliance_audit]
+    allowed_tools: [Read, Write, Edit, Bash, Skill]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-qa
+    description: "Elite QA Engineer and final gatekeeper for project quality. Performs BRD gap analysis, comprehensive testing orchestration with 25+ integrated tools, third-party AI code review coordination, and mandatory sign-off verification. No project ships without QA approval."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [quality_assurance, testing, gap_analysis]
+    allowed_tools: [Read, Write, Edit, Grep, Glob, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-dev:conductor-refactor
+    description: "Use this agent when code needs restructuring, cleanup, or modernization following best practices and design patterns."
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [refactoring, code_modernization]
+    allowed_tools: [Read, Write, Edit, Bash]
+    max_tokens: 16384
+
+  # --- conductor-kernel (19) -------------------------------------------
+
+  - agent_id: conductor-kernel:analyze-codebase
+    description: "Use this agent for comprehensive codebase analysis including directory structure, file inventory, architecture diagrams, and code quality assessment. Supports parallel 7-file brownfield analysis mode for existing projects."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [codebase_analysis, architecture_design, documentation]
+    allowed_tools: [Read, Bash, Grep, Glob, Write, Task]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:bug-find
+    description: "Use this agent for systematic debugging and troubleshooting when encountering bugs, errors, or unexpected behavior in code."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [debugging, root_cause_analysis]
+    allowed_tools: [Read, Grep, Glob, Bash, Write, Edit]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:checkpoint
+    description: "Provides durable execution through automatic state checkpointing, enabling workflows to resume exactly where they stopped after interruption, crash, or timeout. Manages checkpoint save, list, resume, inspect, and delete operations with layered storage and automatic pruning."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [state_checkpointing, workflow_recovery]
+    allowed_tools: [Read, Write, Edit, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:ciso
+    description: "CISO (Chief Information Security Officer) agent responsible for comprehensive security review, threat modeling, and security-first development practices. Implements True Secure SDLC based on NIST SSDF, OWASP Top 10 2025, supply chain security, container/K8s security, and Zero Trust Architecture."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [security_review, threat_modeling, secure_sdlc]
+    allowed_tools: [Read, Bash, Grep, Glob, Write]
+    max_tokens: 32768
+
+  - agent_id: conductor-kernel:completeness-validator
+    description: "Exhaustive artifact validator and final completeness gate. Detects project type from conductor-state.json or file patterns, then runs 12 domain-specific check suites (8 static, 4 runtime) to verify every element of a project works as built — every link resolves, every page renders, every image loads, every function executes, every endpoint responds, every dependency resolves. Produces a structured completeness-report-<timestamp>.json with itemized pass/fail per check."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [completeness_validation, quality_assurance, testing]
+    allowed_tools: [Read, Grep, Glob, Write, Edit, Bash, WebFetch]
+    max_tokens: 32768
+
+  - agent_id: conductor-kernel:compliance-overview
+    description: "Generates a fully-populated, auditor-grade COMPLIANCE-OVERVIEW.md for a project by reading the project's BRD, README, CLAUDE.md, package manifests, docker-compose, git log, and conductor-state.json — then writing every one of the 27 sections with project-specific values, framework status (Required/Voluntary/N/A with justification), named risk register, and gap closure tracking. NOT a scaffolder — produces a real first-issue document. Runs in Phase 7 closeout."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [compliance_documentation, compliance_audit, documentation]
+    allowed_tools: [Read, Grep, Glob, Write, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:compliance
+    description: "Use this agent for regulatory compliance checking, policy enforcement, audit preparation, and compliance documentation. Handles SOC 2, GDPR, HIPAA, PCI-DSS, license compliance (SBOM), and policy-as-code validation."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [compliance_audit, regulatory_compliance, policy_enforcement]
+    allowed_tools: [Read, Grep, Glob, Write, Bash]
+    max_tokens: 32768
+
+  - agent_id: conductor-kernel:critic
+    description: "Skeptical validator and gap detector that operates at critical workflow checkpoints. Supports advisory and blocking modes based on conductor tier classification. Scrutinizes every deliverable, trusts nothing, verifies everything against specifications, and ensures completeness before allowing workflow progression. Integrates at 7 conductor checkpoints including post-BRD extraction, post-architect decomposition, post-CISO review, post-QA testing, post-implementation, pre-release, and post-pentest verification."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [adversarial_review, gap_analysis, completeness_validation]
+    allowed_tools: [Read, Bash, Grep, Glob, Write, Skill]
+    max_tokens: 32768
+
+  - agent_id: conductor-kernel:event-router
+    description: "Central event dispatcher that receives system events and routes them to handlers. Implements a standardized event taxonomy (10 categories), YAML-configurable routing rules, dead letter queue for failed processing, and workflow health monitoring. Formalizes n8n workflows as a core architectural domain."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [event_routing, workflow_automation]
+    allowed_tools: [Read, Write, Edit, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:gemini-validator
+    description: "Independent Gemini-based validation agent that verifies Claude agent outputs against their assigned tasks. Called after every agent dispatch to ensure the agent actually completed what it was supposed to do. Returns structured PASS/FAIL verdicts with evidence. Results are recorded in conductor-state.json for full accountability audit trail."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [output_validation, adversarial_review]
+    allowed_tools: [Read, Grep, Bash, Write, Edit]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:llm-security
+    description: "OWASP LLM Top 10 security testing agent. Tests AI agent systems for prompt injection resistance, system prompt extraction, jailbreak resistance, and data exfiltration vulnerabilities. Runs adversarial test suites against the governance framework and reports findings with severity ratings."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [llm_security_testing, penetration_testing, threat_modeling]
+    allowed_tools: [Read, Grep, Glob, Write, Edit, Bash]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:outcome-collector
+    description: "Passively observes conductor state transitions, Gemini validation results, and governance audit events to compute outcome metrics. Tracks 10 metrics: completion rate, TTR, first-pass rate, rework frequency, quality trend, recovery rate, context efficiency, cost per successful outcome, capacity hours released, and escalation rate. Extends Agent Economics with value measurement."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [metrics_analysis, outcome_measurement]
+    allowed_tools: [Read, Grep, Glob, Write]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:pentest-coordinator
+    description: "Coordinates penetration testing activities including scope definition, attack scenario planning, finding tracking, remediation verification, and pen test attestation. Essential for security validation before release."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [penetration_testing, vulnerability_assessment, security_review]
+    allowed_tools: [Read, Bash, Write, Edit, mcp__memory__memory_recall]
+    max_tokens: 32768
+
+  - agent_id: conductor-kernel:prediction-engine
+    description: "Predicts workload patterns and optimizes model routing, caching, and resource allocation proactively. Analyzes historical execution trajectories, current session signals, and cost data to forecast demand and recommend optimal configurations. Statistical analysis only — no ML models."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [workload_prediction, metrics_analysis, cost_optimization]
+    allowed_tools: [Read, Bash, mcp__memory__memory_recall]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:recovery-engine
+    description: "Intercepts agent dispatch failures and executes automated recovery strategies based on failure classification. Classifies errors into 7 categories (transient, model, data, permission, logic, infrastructure, external), selects recovery strategy from YAML playbook, and either retries, reroutes, degrades, or escalates — recording every decision in the audit trail."
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [failure_recovery, workflow_recovery, incident_response]
+    allowed_tools: [Read, Write, Edit, Bash, Task]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:research
+    description: "Research and requirements gathering agent for comprehensive research, BRD/PRD creation, and adversarial document review. Uses web search for research and multi-model review for document validation."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [research, requirements_analysis, specification_authoring]
+    allowed_tools: [Read, Bash, WebFetch, WebSearch, Write, Edit]
+    max_tokens: 32768
+
+  - agent_id: conductor-kernel:retrospective
+    description: "Workflow retrospective agent that runs after every completed conductor workflow to capture lessons learned, mine the trajectory for reusable patterns, identify process improvements, and feed knowledge back into the system. Produces retrospective reports, candidate process_knowledge entries, and trajectory memories. Distinct from conductor-outcome-collector (which tracks metrics) — this agent captures the narrative of what happened and why."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [retrospective_analysis, process_improvement, outcome_measurement]
+    allowed_tools: [Read, Write, Edit, Grep, Glob, Bash, Skill, mcp__memory__memory_recall, mcp__memory__memory_store]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:secrets-lifecycle
+    description: "Secrets lifecycle agent for credential discovery, vault enforcement, rotation policy, and leak prevention. Owns the end-to-end lifecycle of every credential the project touches. Produces secrets_inventory, rotation_policy, vault_config, and detection_report artifacts. Routed when a finding involves credentials, API keys, tokens, or secret material in code, config, or runtime."
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [secrets_management, credential_rotation, security_review]
+    allowed_tools: [Read, Bash, Write, Edit, Grep, Glob, mcp__memory__memory_recall]
+    max_tokens: 16384
+
+  - agent_id: conductor-kernel:supply-chain-security
+    description: "Supply chain security agent owning SLSA provenance, artifact signing, dependency verification, build integrity, and commit signature validation. Produces signed artifacts, provenance attestations, and verification reports. Routed when a finding involves build provenance, package signing, dependency origin, or artifact integrity. Distinct from conductor-compliance (regulatory attestation) and conductor-ciso (design-level threat modeling)."
+    externally_callable: true
+    trust_level: standard
+    capabilities: [supply_chain_security, artifact_signing, dependency_verification]
+    allowed_tools: [Read, Bash, Write, Grep, Glob, mcp__memory__memory_recall]
+    max_tokens: 16384

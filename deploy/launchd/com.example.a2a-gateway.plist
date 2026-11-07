@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent for bulletproof-a2a-gateway. See deploy/README.md.
+  Replace /path/to/bulletproof-a2a-gateway with your checkout or release directory.
+  Keep API keys OUT of this file: plists are readable with `plutil`. Put them in
+  the mode-600 env file that deploy/run-gateway.sh loads.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.example.a2a-gateway</string>
+    <key>ProgramArguments</key>
+    <array>
+        <string>/path/to/bulletproof-a2a-gateway/deploy/run-gateway.sh</string>
+    </array>
+    <key>WorkingDirectory</key>
+    <string>/path/to/bulletproof-a2a-gateway</string>
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>A2A_GATEWAY_DIR</key>
+        <string>/path/to/bulletproof-a2a-gateway</string>
+        <key>A2A_GATEWAY_PORT</key>
+        <string>8100</string>
+    </dict>
+    <key>RunAtLoad</key>
+    <true/>
+    <key>KeepAlive</key>
+    <true/>
+    <key>ThrottleInterval</key>
+    <integer>10</integer>
+    <key>StandardOutPath</key>
+    <string>/tmp/a2a-gateway.log</string>
+    <key>StandardErrorPath</key>
+    <string>/tmp/a2a-gateway.log</string>
+</dict>
+</plist>

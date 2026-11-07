@@ -1,0 +1,28 @@
+.env
+.env.local
+.env.*
+!.env.example
+__pycache__/
+*.pyc
+.venv/
+venv/
+*.sqlite
+.DS_Store
+data/
+.pytest_cache/
+.ruff_cache/
+*.log
+
+# Orchestration artefacts written by local agent tooling (conductor runs).
+# Internal state that can carry hostnames, paths or tokens. Never commit.
+conductor-state.json
+conductor-state.*.json
+conductor-last-status.txt
+BRD-tracker.json
+BRD-tracker.*.json
+claude_progress.txt
+completeness-report-*.json
+docs/adversarial-review-*.md
+docs/hardening-report-*.md
+.conductor/
+.conductor-cache/

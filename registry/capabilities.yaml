@@ -1,0 +1,68 @@
+# A2A Gateway — Agent Capabilities Registry
+#
+# THIS IS AN EXAMPLE. Replace these entries with your own agents.
+#
+# This file is the explicit allowlist: an agent that is not listed here is not
+# reachable through the gateway. The gateway loads it at startup, so edit the
+# file and restart the process to change what is exposed.
+#
+# Point the gateway at a different file with A2A_REGISTRY_PATH, e.g.
+#   A2A_REGISTRY_PATH=/etc/a2a/my-agents.yaml
+#
+# Entry fields
+# ------------
+#   agent_id             Required. The identifier callers use, and the value
+#                        substituted into {agent_id} in A2A_INVOKER_TEMPLATE.
+#   description          Required. Shown in /api/v1/agents, the A2A agent card,
+#                        and as the MCP tool description.
+#   externally_callable  Default true. Set false to keep an entry in the file
+#                        but hidden from every external surface.
+#   trust_level          "standard" (any valid API key) or "elevated"
+#                        (additionally requires an API key listed in
+#                        ELEVATED_API_KEYS). Use elevated for anything that
+#                        writes. Any other value fails at startup.
+#   capabilities         REQUIRED, non-empty. The task types this agent serves
+#                        — what it DOES, not what it runs. Published on the
+#                        public agent card and matched by callers with an EXACT
+#                        string comparison, so pick stable snake_case terms and
+#                        reuse the same term across agents that serve the same
+#                        task. An entry with no capabilities fails at startup:
+#                        an empty list would make the agent match no filter
+#                        rather than every filter.
+#   allowed_tools        Advisory list of the tools the agent reaches for. The
+#                        gateway does not enforce it — your agent runtime does.
+#                        Published on the AUTHENTICATED GET /api/v1/agents, and
+#                        deliberately NOT on the public agent card: it reveals
+#                        which agents can execute or write.
+#   max_tokens           Advisory ceiling published in discovery responses.
+#
+# See docs/ADMINISTRATOR.md for the full schema and
+# registry/capabilities.conductor.yaml for a larger registry.
+
+version: "1.0.0"
+gateway_port: 8100
+
+agents:
+  - agent_id: example-reviewer
+    description: Reviews a supplied diff or file for correctness, style, and obvious defects. Read-only.
+    externally_callable: true
+    trust_level: standard
+    capabilities: [code_review, quality_assurance]
+    allowed_tools: [Read, Glob, Grep]
+    max_tokens: 16384
+
+  - agent_id: example-researcher
+    description: Researches a technical question and returns a summary with sources. Read-only.
+    externally_callable: true
+    trust_level: standard
+    capabilities: [research, documentation]
+    allowed_tools: [Read, Glob, Grep]
+    max_tokens: 32768
+
+  - agent_id: example-builder
+    description: Implements changes from a specification. Writes files, so it is gated behind elevated trust.
+    externally_callable: true
+    trust_level: elevated
+    capabilities: [code_implementation, refactoring]
+    allowed_tools: [Read, Write, Edit, Glob, Grep]
+    max_tokens: 32768
