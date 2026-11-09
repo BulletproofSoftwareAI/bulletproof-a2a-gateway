@@ -190,7 +190,7 @@ class TestUnrenderableException:
             async def __aexit__(self, *_a):
                 return False
 
-            async def post(self, _url, json=None):  # noqa: A002 - httpx's name
+            async def post(self, _url, json=None, headers=None):  # noqa: A002 - httpx's name
                 sent.append(json_mod.dumps(json, ensure_ascii=False).encode("utf-8"))
 
                 class R:

@@ -14,7 +14,9 @@ sink's taxonomy in exactly one place. ``correlation_id`` is the job id, so a
 sink that indexes on it can answer "show me everything about job X".
 
 Failure to emit NEVER blocks the invocation — audit is best-effort, with a
-warning logged on failure. Set A2A_AUDIT_EVENT_ROUTER_URL to your own sink.
+warning logged on failure. Set A2A_AUDIT_EVENT_ROUTER_URL to your own sink and,
+when the sink needs a credential, A2A_AUDIT_EVENT_ROUTER_TOKEN (sent as
+``Authorization: Bearer``).
 """
 
 from __future__ import annotations
@@ -38,6 +40,16 @@ EVENT_ROUTER_URL = os.environ.get(
 )
 
 DEFAULT_AUDIT_TIMEOUT_S = 1.5
+
+
+def _auth_headers() -> dict[str, str]:
+    """``Authorization: Bearer`` for the sink when A2A_AUDIT_EVENT_ROUTER_TOKEN is set.
+
+    Read per event and never logged. bulletproof-event-router answers an
+    unauthenticated POST with 401, so without it no event is recorded there.
+    """
+    token = os.environ.get("A2A_AUDIT_EVENT_ROUTER_TOKEN", "").strip()
+    return {"Authorization": f"Bearer {token}"} if token else {}
 
 
 def _audit_timeout_s() -> float:
@@ -220,7 +232,7 @@ async def emit_audit_event(
         async with httpx.AsyncClient(
             timeout=AUDIT_TIMEOUT_S, follow_redirects=True
         ) as client:
-            r = await client.post(EVENT_ROUTER_URL, json=body)
+            r = await client.post(EVENT_ROUTER_URL, json=body, headers=_auth_headers())
             if not r.is_success:
                 # The response body carries the sink's reason for rejecting the
                 # event; without it a sink that rejects every event (a 422 on a

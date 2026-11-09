@@ -42,10 +42,27 @@ Example — a CLI that takes the agent name and prompt as flags::
 
 Example — a local HTTP shim::
 
-    A2A_INVOKER_TEMPLATE='curl -sf -X POST http://localhost:9000/run -d {prompt}'
+    A2A_INVOKER_TEMPLATE='curl -sf -X POST http://localhost:9000/run/{agent_id} --data-binary @-'
+
+The shim template omits ``{prompt}`` on purpose, so the prompt arrives on
+stdin. Never put ``{prompt}`` after curl's ``-d``/``--data``: a prompt that
+starts with ``@`` would make curl read and send that local file.
 
 If ``{prompt}`` is absent from the template the prompt is written to the
 command's stdin instead, so line-oriented tools work without modification.
+
+Child environment and working directory
+---------------------------------------
+The agent process never receives the gateway's own secrets: every name in
+:data:`GATEWAY_SECRET_ENV` is removed from its environment. Everything else
+(``PATH``, ``HOME``, locale, the agent runtime's own credentials) is passed
+through unchanged.
+
+``A2A_INVOKER_CWD`` sets the child's working directory. When it is unset and
+the gateway's own working directory holds its env file (a ``.env`` there, or
+the file ``A2A_GATEWAY_ENV_FILE`` names), the child starts in the user's home
+directory instead, so an agent asked to read the env file in its working
+directory does not find the key file.
 
 See ``examples/`` for ready-made configurations.
 """
@@ -69,9 +86,63 @@ logger = get_logger(__name__)
 
 DEFAULT_TIMEOUT_SECONDS = 300
 
+#: Environment variables that belong to the gateway and must never reach an
+#: agent process. API_KEYS and ELEVATED_API_KEYS define who may call which
+#: agent, so an agent that could print them would hand a standard-key caller
+#: the elevated keys. The audit token authenticates the gateway to its sink.
+#: A2A_GATEWAY_ENV_FILE is the path of the file those values are loaded from.
+GATEWAY_SECRET_ENV = (
+    "API_KEYS",
+    "ELEVATED_API_KEYS",
+    "A2A_AUDIT_EVENT_ROUTER_TOKEN",
+    "A2A_GATEWAY_ENV_FILE",
+)
+
 
 class InvokerConfigError(RuntimeError):
     """Raised when the invoker is not configured well enough to run."""
+
+
+def child_env() -> dict[str, str]:
+    """The environment for an agent process: ours, minus GATEWAY_SECRET_ENV."""
+    return {k: v for k, v in os.environ.items() if k not in GATEWAY_SECRET_ENV}
+
+
+def _same_dir(a: str, b: str) -> bool:
+    try:
+        return os.path.realpath(a) == os.path.realpath(b)
+    except (OSError, ValueError):
+        return False
+
+
+def child_cwd() -> Optional[str]:
+    """The working directory for an agent process, or None to inherit ours.
+
+    Raises:
+        InvokerConfigError: if A2A_INVOKER_CWD is set but is not a directory,
+            or the gateway's directory holds its env file and there is no
+            home directory to use instead.
+    """
+    configured = os.environ.get("A2A_INVOKER_CWD", "").strip()
+    if configured:
+        path = os.path.expanduser(configured)
+        if not os.path.isdir(path):
+            raise InvokerConfigError("A2A_INVOKER_CWD is not a directory.")
+        return path
+    here = os.getcwd()
+    env_file = os.environ.get("A2A_GATEWAY_ENV_FILE", "").strip()
+    holds_env_file = os.path.exists(os.path.join(here, ".env")) or (
+        bool(env_file) and _same_dir(os.path.dirname(os.path.abspath(env_file)), here)
+    )
+    if not holds_env_file:
+        return None
+    home = os.path.expanduser("~")
+    if not os.path.isdir(home) or _same_dir(home, here):
+        raise InvokerConfigError(
+            "The gateway's working directory holds its env file and no other "
+            "directory is available for the agent. Set A2A_INVOKER_CWD."
+        )
+    return home
 
 
 @dataclass
@@ -254,6 +325,7 @@ async def _invoke_subprocess(
 
     try:
         cmd = build_command(template, agent_id, prompt_arg, context)
+        cwd = child_cwd()
     except InvokerConfigError as exc:
         logger.error("invoker misconfigured: %s", exc)
         return InvocationResult(success=False, error=str(exc), return_code=-1)
@@ -278,6 +350,9 @@ async def _invoke_subprocess(
             ),
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
+            # The gateway's keys stay in the gateway: see GATEWAY_SECRET_ENV.
+            env=child_env(),
+            cwd=cwd,
         )
 
         try:

@@ -20,7 +20,9 @@ the vars into the process environment (see [INSTALL.md](INSTALL.md)).
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `src/invoker.py` | Which executor runs an agent: `subprocess` or `echo`. |
 | `A2A_INVOKER_TEMPLATE` | *(empty)* | `src/invoker.py` | **Required for `subprocess`.** The command line that runs an agent. See [Agent execution model](#agent-execution-model). |
 | `A2A_INVOKER_TIMEOUT_S` | `300` | `src/invoker.py` | Seconds before a `subprocess` invocation is killed (custom executors are not timed). Invalid values fall back to 300. |
+| `A2A_INVOKER_CWD` | *(unset)* | `src/invoker.py` | Working directory for the agent process. Unset: the gateway's directory, unless that directory holds the gateway's env file, in which case `$HOME`. |
 | `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | `src/audit.py` | Where audit events are POSTed. |
+| `A2A_AUDIT_EVENT_ROUTER_TOKEN` | *(empty)* | `src/audit.py` | Sent to the sink as `Authorization: Bearer`. Required by bulletproof-event-router, which rejects unauthenticated events (401). Never logged or passed to agents. |
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | `src/audit.py` | Audit HTTP timeout (seconds). Best-effort; failures never block invokes. |
 
 ### Generating API keys

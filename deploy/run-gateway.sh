@@ -21,6 +21,12 @@
 #                         it does not exist (then the variables must already be
 #                         in the environment, e.g. from the service manager or a
 #                         secrets tool).
+#                         Agents never receive API_KEYS / ELEVATED_API_KEYS
+#                         (GATEWAY_SECRET_ENV in src/invoker.py), and while
+#                         this file sits in A2A_GATEWAY_DIR they are started
+#                         in $HOME rather than next to it, unless
+#                         A2A_INVOKER_CWD names a directory. Keeping the file
+#                         outside the checkout is better still.
 #   A2A_GATEWAY_EXTRA_PATH  Directories prepended to PATH so the invoker can
 #                         find your agent CLI. Default: $HOME/.local/bin
 #
@@ -70,6 +76,10 @@ if [ "${A2A_INVOKER_EXECUTOR:-subprocess}" = "subprocess" ]; then
 fi
 
 A2A_GATEWAY_PORT="${A2A_GATEWAY_PORT:-${PORT:-8100}}"
+
+# Tells the invoker where the key file is, so it can keep agents out of that
+# directory. The invoker removes this variable from every agent environment.
+export A2A_GATEWAY_ENV_FILE
 
 cd "$A2A_GATEWAY_DIR"
 exec "$A2A_GATEWAY_PYTHON" -m uvicorn src.main:app \

@@ -102,7 +102,9 @@ All of these are documented in [`.env.example`](../.env.example):
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `subprocess` (runs a real command) or `echo` (returns the prompt, no execution — for smoke tests). |
 | `A2A_INVOKER_TEMPLATE` | — | Command line with `{agent_id}`, `{prompt}`, `{context}` placeholders. Required when `A2A_INVOKER_EXECUTOR=subprocess`. |
 | `A2A_INVOKER_TIMEOUT_S` | `300` | Seconds before a `subprocess` invocation is killed (custom executors are not timed). |
+| `A2A_INVOKER_CWD` | *(unset)* | Working directory for the agent process. Unset: the gateway's directory, unless that directory holds the gateway's env file, in which case `$HOME`. |
 | `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | Where audit events are POSTed. Any HTTP endpoint accepting a JSON body works. |
+| `A2A_AUDIT_EVENT_ROUTER_TOKEN` | *(empty)* | Sent to the sink as `Authorization: Bearer`. Required by bulletproof-event-router, which rejects unauthenticated events (401). |
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | Seconds to wait for the audit sink before giving up. |
 
 Audit emission is best-effort: an unreachable sink logs a warning and never blocks an
