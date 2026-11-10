@@ -27,3 +27,12 @@ jobs:
           echo "cpus: $(nproc)  memory limit: $(cat /sys/fs/cgroup/memory.max)  pids limit: $(cat /sys/fs/cgroup/pids.max)"
       - name: Isolation probe
         run: bash .github/bp-gha-isolation-probe.sh plain
+
+  negative-control:
+    # The same expression as ci.yml, with a variable that has never been set: proves that an
+    # unset variable falls back to GitHub-hosted. Expected NOT TO START while the organization's
+    # billing block is in place; that failure is the evidence.
+    runs-on: ${{ vars.BP_RUNNER_LINUX_NEVER_SET || 'ubuntu-latest' }}
+    timeout-minutes: 5
+    steps:
+      - run: echo "GitHub-hosted runner $RUNNER_NAME"
