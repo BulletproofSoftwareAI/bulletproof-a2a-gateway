@@ -108,7 +108,9 @@ Env-driven — see [`.env.example`](.env.example):
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `subprocess` or `echo` |
 | `A2A_INVOKER_TEMPLATE` | — | Command that runs an agent. Required for `subprocess`. |
 | `A2A_INVOKER_TIMEOUT_S` | `300` | Seconds before a `subprocess` invocation is killed (custom executors are not timed) |
+| `A2A_INVOKER_CWD` | *(unset)* | Working directory for the agent process (see `.env.example`) |
 | `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | Where audit events are POSTed |
+| `A2A_AUDIT_EVENT_ROUTER_TOKEN` | *(empty)* | Bearer token for the audit sink; required by bulletproof-event-router |
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | Audit sink timeout |
 
 Audit emission is best-effort: an unreachable sink logs a warning and never

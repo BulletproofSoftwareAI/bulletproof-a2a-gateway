@@ -5,6 +5,23 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the OpenAPI schema all
 report it.
 
+## Unreleased — security review 2026-11-10
+
+### Security
+
+- The subprocess executor no longer passes the gateway's own secrets to agent processes:
+  `API_KEYS`, `ELEVATED_API_KEYS`, `A2A_AUDIT_EVENT_ROUTER_TOKEN` and `A2A_GATEWAY_ENV_FILE`
+  are removed from the child environment (`GATEWAY_SECRET_ENV`). A standard-key caller could
+  previously ask an agent to print its environment and obtain the elevated keys.
+- New `A2A_INVOKER_CWD` sets the agent's working directory. When it is unset and the
+  gateway's directory holds its env file, agents now start in `$HOME` instead of beside it.
+  `deploy/run-gateway.sh` exports `A2A_GATEWAY_ENV_FILE` so the invoker knows where that is.
+- New `A2A_AUDIT_EVENT_ROUTER_TOKEN`, sent to the audit sink as `Authorization: Bearer`.
+  bulletproof-event-router rejects unauthenticated events, so with the default sink no
+  invocation was being recorded.
+- The HTTP-shim template in the `src/invoker.py` docstring put `{prompt}` after curl's `-d`,
+  which lets a prompt starting with `@` send a local file. It now shows the stdin form.
+
 ## 1.2.13 — 2026-11-06 tests that MCP audit events record the caller; null documented
 
 No code changes; the behaviour below is what 1.2.12 already did, now tested and stated.

@@ -45,7 +45,7 @@ All optional; set them in the plist `EnvironmentVariables` or the unit's `Enviro
 | `A2A_GATEWAY_PYTHON` | `$A2A_GATEWAY_DIR/.venv/bin/python` | Interpreter with the requirements installed. |
 | `A2A_GATEWAY_HOST` | `127.0.0.1` | Bind address. Keep it loopback unless TLS terminates in front. |
 | `A2A_GATEWAY_PORT` | `$PORT`, else `8100` | Listen port. |
-| `A2A_GATEWAY_ENV_FILE` | `$A2A_GATEWAY_DIR/.env` | Mode-600 `KEY=value` file loaded before start. |
+| `A2A_GATEWAY_ENV_FILE` | `$A2A_GATEWAY_DIR/.env` | Mode-600 `KEY=value` file loaded before start. Agents never receive the keys in it, and while it sits in `A2A_GATEWAY_DIR` they start in `$HOME` (or `A2A_INVOKER_CWD`), not beside it. Prefer a path outside the checkout. |
 | `A2A_GATEWAY_EXTRA_PATH` | `$HOME/.local/bin` | Prepended to `PATH` so the invoker finds your agent CLI. |
 
 Watchdog settings:

@@ -68,6 +68,26 @@ Operators who need a hard boundary should put it there (a restricted agent
 definition, a sandboxed working directory, a runtime tool allowlist) rather
 than expecting the trust tier to supply one.
 
+#### What the gateway keeps from agents
+
+The keys that define the tiers are not handed to the agents they govern. The
+subprocess executor removes `API_KEYS`, `ELEVATED_API_KEYS`,
+`A2A_AUDIT_EVENT_ROUTER_TOKEN` and `A2A_GATEWAY_ENV_FILE` from every agent
+process's environment (`GATEWAY_SECRET_ENV` in `src/invoker.py`); everything
+else is inherited. Without this, a standard-key caller could ask a standard
+agent to print its environment and read the elevated keys from the result.
+
+The agent's working directory is `A2A_INVOKER_CWD` when set. When it is unset
+and the gateway's directory holds its env file, the agent starts in `$HOME`
+instead of beside that file.
+
+This is not a file-system boundary. The agent runs as the same user as the
+gateway, so an agent with a shell or file-read tool can still open a mode-600
+env file by its full path, wherever it is kept. To close that, supply the keys
+from the service manager or a secrets tool rather than a file, or run agents
+as a different user or in a sandbox. Custom executors registered in
+`EXECUTORS` build their own processes and must apply `child_env()` themselves.
+
 Trust is derived from the credential, never from the request. The gateway does
 not read an `X-Trust-Level` header anywhere: a key absent from
 `ELEVATED_API_KEYS` is standard trust however the request is decorated, and a
