@@ -53,7 +53,9 @@ jobs:
           fi
 
   analyze:
-    name: Analyze (${{ matrix.language }})
+    # No expression in the name: a skipped job is shown with its name unexpanded.
+    # GitHub appends the matrix value by itself, giving "Analyze (python)".
+    name: Analyze
     needs: gate
     if: needs.gate.outputs.enabled == 'true'
     runs-on: ubuntu-latest
