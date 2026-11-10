@@ -5,7 +5,41 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the OpenAPI schema all
 report it.
 
-## Unreleased — security review 2026-11-10
+## 1.2.14 — 2026-11-10 gateway keys stay out of agent processes; audit events authenticated
+
+Fixes from the 2026-11-10 org security review. Three of them change how a running gateway
+behaves; read the next section before upgrading.
+
+### Changes that break existing setups
+
+- **Agents may start in a different directory.** When `A2A_INVOKER_CWD` is unset and the
+  gateway's working directory holds its env file (a `.env` there, or the file
+  `A2A_GATEWAY_ENV_FILE` names), agent processes now start in `$HOME` instead of the
+  gateway's directory. An agent or template that relied on relative paths from the
+  gateway's directory needs `A2A_INVOKER_CWD` set to the directory it expects. If
+  `A2A_INVOKER_CWD` is set but is not a directory, or the env file is in the gateway's
+  directory and `$HOME` is missing or is that same directory, the invocation fails with
+  a configuration error.
+- **Agents no longer inherit `API_KEYS`, `ELEVATED_API_KEYS`,
+  `A2A_AUDIT_EVENT_ROUTER_TOKEN` or `A2A_GATEWAY_ENV_FILE`.** An agent or wrapper script
+  that read any of these from its environment no longer finds it. Everything else in the
+  environment is passed through as before.
+- **Audit events to bulletproof-event-router need `A2A_AUDIT_EVENT_ROUTER_TOKEN`.** The
+  router rejects unauthenticated events with 401, so until the token is set no invocation
+  is recorded there (as was already the case with the default sink; the gateway logs a
+  warning and carries on).
+
+### Known limitations
+
+- **Keeping the keys from agents is a partial fix, not a file-system boundary.** The agent
+  runs as the same user as the gateway, so an agent with a shell or a file-read tool can
+  still open the gateway's env file by its full path, wherever the file is kept, even at
+  mode 600. Starting agents in `$HOME` only stops them finding the file in their working
+  directory. To close this, supply the keys from the service manager or a secrets tool
+  instead of a file, or run agents as a different user or in a sandbox (SECURITY.md,
+  "What the gateway keeps from agents").
+- Custom executors registered in `EXECUTORS` build their own processes and must call
+  `child_env()` themselves; only the built-in subprocess executor is covered.
 
 ### Security
 
@@ -21,6 +55,25 @@ report it.
   invocation was being recorded.
 - The HTTP-shim template in the `src/invoker.py` docstring put `{prompt}` after curl's `-d`,
   which lets a prompt starting with `@` send a local file. It now shows the stdin form.
+  This is a documentation change: a deployment that copied the old template still has it.
+
+### Tests
+
+- `tests/test_gateway_secrets_stay_in_gateway.py`: the child environment carries none of
+  `GATEWAY_SECRET_ENV`, the working-directory rules above, and the bearer header on audit
+  events.
+
+### CI
+
+- The CodeQL workflow first asks whether the repository is private. While it is (and the
+  repository variable `CODEQL_ON_PRIVATE` is not `true`) the analysis is skipped instead of
+  failing at the upload. The analysis job is named `Analyze`, without an expression.
+
+### Documentation
+
+- Repository links and clone commands point at the `BulletproofSoftwareAI` organization.
+- `docs/HOW-TO-USE.md` response examples and `docs/SBOM.md` read 1.2.14; no dependency
+  changed.
 
 ## 1.2.13 — 2026-11-06 tests that MCP audit events record the caller; null documented
 
