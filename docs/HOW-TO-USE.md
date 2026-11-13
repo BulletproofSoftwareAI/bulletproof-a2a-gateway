@@ -185,7 +185,9 @@ without a JSON-RPC answer. The `error` of an audit event is cut to 4096 characte
 cannot carry is sent as text: a lone surrogate as U+FFFD, a non-finite number as `"nan"`,
 `"inf"` or `"-inf"`, an int too long to write as text (over 4300 digits by default) as
 `"<int too large for text: N bits>"`, anything else as `"<class name>"`. A command that exits
-non-zero still returns its stderr as `error`. A lone surrogate escape (`"\ud800"`) in
+non-zero does not return its stderr: `error` is
+`agent exited with code <n> (reference <id>); the detail is in the gateway log`, and the
+stderr is logged server-side under that id. A lone surrogate escape (`"\ud800"`) in
 `prompt`, `context` or `caller_id` is refused with `422` (`string_unicode`). A key the
 request does not define is ignored, whatever it holds (a lone surrogate included): it never
 reaches the executor, the job or the log.
