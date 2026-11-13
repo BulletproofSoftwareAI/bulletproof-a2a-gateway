@@ -362,13 +362,20 @@ async def mcp_endpoint(
             },
         )
 
+        # A failed run that wrote output: the error comes first (it carries the
+        # reference id the operator matches to the gateway log), then the output.
+        if not result.success and result.output and result.error:
+            text = f"{result.error}\n\n{result.output}"
+        else:
+            text = result.output if result.output else (result.error or "(no output)")
+
         return _jsonrpc_result(
             req_id,
             {
                 "content": [
                     {
                         "type": "text",
-                        "text": result.output if result.output else (result.error or "(no output)"),
+                        "text": text,
                     }
                 ],
                 "isError": not result.success,

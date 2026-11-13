@@ -469,7 +469,7 @@ class TestIntSubclassReturnCodeIsRefused:
 
 # (output, error) -> MCP text, as HOW-TO-USE documents it
 MCP_TEXT = {
-    "output-and-error": ("partial", "bad", "partial"),
+    "output-and-error": ("partial", "bad", "bad\n\npartial"),
     "empty-output-and-error": ("", "bad", "bad"),
     "neither": (None, None, "(no output)"),
 }
