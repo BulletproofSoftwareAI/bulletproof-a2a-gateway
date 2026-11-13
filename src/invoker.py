@@ -377,13 +377,24 @@ async def _invoke_subprocess(
             logger.info("Agent %s completed successfully", agent_id)
             return InvocationResult(success=True, output=stdout_text, return_code=0)
 
+        # The command's stderr can carry paths, upstream errors and other
+        # internals, and the result's error reaches the caller (REST job, MCP
+        # content). Return a reference id; the stderr stays in the gateway log.
+        error_id = uuid.uuid4().hex
         logger.error(
-            "Agent %s failed (rc=%s): %s", agent_id, proc.returncode, stderr_text
+            "Agent %s failed (rc=%s) (reference %s): %s",
+            agent_id,
+            proc.returncode,
+            error_id,
+            stderr_text,
         )
         return InvocationResult(
             success=False,
             output=stdout_text or None,
-            error=stderr_text or f"Process exited with code {proc.returncode}",
+            error=(
+                f"agent exited with code {proc.returncode} (reference {error_id}); "
+                "the detail is in the gateway log"
+            ),
             return_code=proc.returncode,
         )
 

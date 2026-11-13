@@ -8,6 +8,9 @@ through the module object at call time rather than binding them at import.
 from __future__ import annotations
 
 import asyncio
+import logging
+import re
+import secrets
 
 import pytest
 
@@ -172,15 +175,23 @@ class TestSubprocessExecutor:
         assert not result.success
         assert result.return_code != 0
 
-    def test_stderr_is_captured_on_failure(self, monkeypatch):
+    def test_stderr_stays_in_the_log_on_failure(self, monkeypatch, caplog):
+        """The result carries a reference id; the stderr text is only logged."""
+        marker = f"boom-{secrets.token_hex(8)}"
         monkeypatch.setenv("A2A_INVOKER_EXECUTOR", "subprocess")
         monkeypatch.setenv(
-            "A2A_INVOKER_TEMPLATE", "sh -c 'echo boom >&2; exit 3'"
+            "A2A_INVOKER_TEMPLATE", f"sh -c 'echo {marker} >&2; exit 3'"
         )
+        caplog.set_level(logging.INFO)
         result = run(invoke_agent("a", "p"))
         assert not result.success
         assert result.return_code == 3
-        assert "boom" in result.error
+        assert marker not in result.error
+        assert marker not in (result.output or "")
+        match = re.search(r"\(reference ([0-9a-f]{32})\)", result.error)
+        assert match, f"no reference id in {result.error!r}"
+        lines = [r.getMessage() for r in caplog.records]
+        assert any(match.group(1) in line and marker in line for line in lines), lines
 
     def test_missing_command_is_reported_clearly(self, monkeypatch):
         monkeypatch.setenv("A2A_INVOKER_EXECUTOR", "subprocess")

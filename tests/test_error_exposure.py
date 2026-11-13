@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import logging
 import re
+import secrets
 
 import pytest
 
@@ -151,6 +152,58 @@ class TestSubprocessExecutorUnexpectedError:
         assert result["isError"] is True
         ref = _assert_hidden(r.text)
         _assert_logged(caplog, ref)
+
+
+class TestSubprocessExecutorNonZeroExit:
+    """A command that exits non-zero: its stderr stays in the gateway log."""
+
+    @pytest.fixture
+    def marker(self):
+        return f"STDERR-{secrets.token_hex(16)}"
+
+    @pytest.fixture
+    def main(self, app_env, marker):
+        return app_env(
+            A2A_INVOKER_EXECUTOR="subprocess",
+            A2A_INVOKER_TEMPLATE=f"sh -c 'echo {marker} >&2; exit 3'",
+        )
+
+    @staticmethod
+    def _assert_reference_logged_with(caplog, text: str, marker: str) -> None:
+        match = REF_RE.search(text)
+        assert match, f"no reference id in {text!r}"
+        lines = [r.getMessage() for r in caplog.records]
+        assert any(match.group(1) in line and marker in line for line in lines), lines
+
+    def test_rest_job_hides_stderr(self, main, marker, caplog):
+        from fastapi.testclient import TestClient
+
+        caplog.set_level(logging.INFO)
+        client = TestClient(main.app)
+        accepted = client.post(
+            "/api/v1/agents/test-standard/invoke",
+            json={"prompt": "hi", "caller_id": "c-leak"},
+            headers={"X-API-Key": API_KEY},
+        )
+        assert accepted.status_code == 202
+        job = client.get(
+            f"/api/v1/jobs/{accepted.json()['job_id']}", headers={"X-API-Key": API_KEY}
+        )
+        assert job.status_code == 200
+        assert job.json()["status"] == "failed"
+        assert marker not in accepted.text
+        assert marker not in job.text
+        self._assert_reference_logged_with(caplog, job.json()["error"], marker)
+
+    def test_mcp_result_hides_stderr(self, main, marker, caplog):
+        from fastapi.testclient import TestClient
+
+        caplog.set_level(logging.INFO)
+        r = _mcp_call(TestClient(main.app))
+        result = r.json()["result"]
+        assert result["isError"] is True
+        assert marker not in r.text
+        self._assert_reference_logged_with(caplog, result["content"][0]["text"], marker)
 
 
 class _ReprWithNewline(RuntimeError):
