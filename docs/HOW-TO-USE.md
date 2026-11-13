@@ -282,8 +282,11 @@ curl -s -X POST http://localhost:8100/mcp \
 }
 ```
 
-When the agent fails, the answer is still a `result`, with `isError: true`, and its text is
-the agent's output if it wrote any, else its error (or `(no output)`). The same holds when the executor returns
+When the agent fails, the answer is still a `result`, with `isError: true`. Its text is the
+error (for a command that exits non-zero,
+`agent exited with code <n> (reference <id>); the detail is in the gateway log`), then a blank
+line, then the agent's output if it wrote any; the error alone if it wrote none; the output
+alone if there is no error; `(no output)` if there is neither. The same holds when the executor returns
 a wrongly typed result (as listed under `GET /api/v1/jobs/{job_id}` above: a non-text `output` or `error`, a
 `success` that is not a bool, a `return_code` that is not `null` or a plain int from -2^63
 to 2^63 - 1, or text that cannot be encoded as UTF-8): `isError: true`, with the text

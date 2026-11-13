@@ -206,6 +206,58 @@ class TestSubprocessExecutorNonZeroExit:
         self._assert_reference_logged_with(caplog, result["content"][0]["text"], marker)
 
 
+class TestMcpFailedRunWithStdout:
+    """A failed command that also wrote stdout: MCP gives the error, then the stdout."""
+
+    @pytest.fixture
+    def out_marker(self):
+        return f"STDOUT-{secrets.token_hex(16)}"
+
+    @pytest.fixture
+    def err_marker(self):
+        return f"STDERR-{secrets.token_hex(16)}"
+
+    def test_mcp_text_is_error_with_reference_then_stdout(
+        self, app_env, out_marker, err_marker, caplog
+    ):
+        from fastapi.testclient import TestClient
+
+        main = app_env(
+            A2A_INVOKER_EXECUTOR="subprocess",
+            A2A_INVOKER_TEMPLATE=f"sh -c 'echo {out_marker}; echo {err_marker} >&2; exit 3'",
+        )
+        caplog.set_level(logging.INFO)
+        r = _mcp_call(TestClient(main.app))
+        result = r.json()["result"]
+        assert result["isError"] is True
+        text = result["content"][0]["text"]
+        match = REF_RE.search(text)
+        assert match, f"no reference id in {text!r}"
+        ref = match.group(1)
+        assert text == (
+            f"agent exited with code 3 (reference {ref}); the detail is in the gateway log"
+            f"\n\n{out_marker}"
+        )
+        assert err_marker not in r.text
+        lines = [rec.getMessage() for rec in caplog.records]
+        assert any(ref in line and err_marker in line for line in lines), lines
+
+    def test_mcp_text_of_a_successful_run_is_its_stdout(
+        self, app_env, out_marker, err_marker
+    ):
+        from fastapi.testclient import TestClient
+
+        main = app_env(
+            A2A_INVOKER_EXECUTOR="subprocess",
+            A2A_INVOKER_TEMPLATE=f"sh -c 'echo {out_marker}; echo {err_marker} >&2'",
+        )
+        r = _mcp_call(TestClient(main.app))
+        assert r.json()["result"] == {
+            "content": [{"type": "text", "text": out_marker}],
+            "isError": False,
+        }
+
+
 class _ReprWithNewline(RuntimeError):
     def __repr__(self) -> str:  # a custom repr that does not escape
         return "ReprWithNewline(\nFORGED-REPR entry)"
