@@ -5,6 +5,67 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the OpenAPI schema all
 report it.
 
+## 1.2.15 — 2026-11-14 agent stderr stays in the gateway log; MCP failed runs show the reference id
+
+One fix from the 2026-11-13 triage of the 2026-11-10 org security review (row 22) and its
+follow-up. Both change what a caller receives when an agent command exits non-zero; read
+the next section before upgrading.
+
+### Changes that break existing setups
+
+- **Callers no longer receive an agent's stderr.** Until now a command that exited non-zero
+  returned its stderr as `error` (REST job) or as the result text (MCP). The REST job
+  `error` and, when the command wrote nothing to stdout, the MCP result text are now
+  `agent exited with code <n> (reference <id>); the detail is in the gateway log`. A client
+  that parsed the stderr text out of `error` needs to change; the operator finds the stderr
+  in the gateway log by the reference id. When stderr was empty, `error` used to be
+  `Process exited with code <n>`; it is now the message above. `return_code` is unchanged.
+  This reverses what the 1.2.2 notes say about stderr.
+- **The gateway log line for a failed command changes** from
+  `Agent <id> failed (rc=<n>): <stderr>` to
+  `Agent <id> failed (rc=<n>) (reference <ref>): <stderr>`. A log parser matching the old
+  line up to the colon needs to change.
+- **The MCP text of a failed run that wrote to stdout starts with the error.** When a run
+  failed and has both an error and output, the text of the `tools/call` result
+  (`isError: true`) is the error line, a blank line, then the output; before it was the
+  output only, so the caller had no reference id to give the operator. A client that reads
+  that text as the agent's raw partial output now finds the error line and a blank line in
+  front of it; the output itself is complete and follows unchanged. Failed runs with only
+  an error or only output, and successful calls, answer as before. `isError` is unchanged,
+  and REST is unchanged: a job already returns `error` and `result` separately.
+
+### Security
+
+- Triage row 22 (#4): the `subprocess` executor returned a failed command's stderr verbatim
+  as the result's `error`, which reached the REST job `error` and the MCP result text for
+  any API-key holder. On a non-zero exit `src/invoker.py` now returns the reference
+  message above, as the exception paths already do, and logs the stderr under that id.
+- Follow-up to row 22 (#5): `src/adapters/mcp_bridge.py` puts the error, with its reference
+  id, before the stdout of a failed run.
+
+### Tests
+
+- `tests/test_error_exposure.py`: a random marker in a fake CLI's stderr is in no REST or
+  MCP response body and is in the gateway log on the line carrying the reference id; the
+  MCP text of a failed run with stdout is the error, a blank line, the stdout; a successful
+  run answers with its stdout only.
+- `tests/test_invoker.py`: `test_stderr_is_captured_on_failure` pinned the old contract and
+  is rewritten as `test_stderr_stays_in_the_log_on_failure`.
+- `tests/test_hostile_results.py`: the expected MCP text for a failed result with both
+  output and error is now `bad`, a blank line, `partial`.
+
+### CI
+
+- The `ci` job and the CodeQL `gate` job run on the self-hosted runner named by the
+  repository variable `BP_RUNNER_LINUX`, and on `ubuntu-latest` when the variable is not
+  set. CodeQL `analyze` is unchanged (#3).
+
+### Documentation
+
+- `docs/HOW-TO-USE.md` describes the new `error` text and the new MCP text of a failed run.
+- `docs/HOW-TO-USE.md` response examples and `docs/SBOM.md` read 1.2.15; no dependency
+  changed.
+
 ## 1.2.14 — 2026-11-10 gateway keys stay out of agent processes; audit events authenticated
 
 Fixes from the 2026-11-10 org security review. Three of them change how a running gateway

@@ -17,7 +17,7 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
 > application --output-reproducible <venv>/bin/python`, where `<file>` is a minimal PEP 621
 > `pyproject.toml` that names the project, its version (`src/__init__.py`) and the
 > `requirements.in` ranges. Regenerate it the same way after you change the lock.
-> 1.2.1 to 1.2.14 change no dependency, so the component list still matches the lock; only the root
+> 1.2.1 to 1.2.15 change no dependency, so the component list still matches the lock; only the root
 > component still reads 1.2.0.
 
 > **Reproducibility.** Since 1.2.0, `requirements.txt` is a hash-pinned lock compiled from
