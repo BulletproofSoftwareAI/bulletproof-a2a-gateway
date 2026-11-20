@@ -138,6 +138,24 @@ change when upgrading (1.2.0, for example, makes `capabilities` required on ever
 registry entry). Update steps for a host install are in
 [`deploy/README.md`](deploy/README.md#4-updating).
 
+## Place in the Bulletproof suite
+
+[bulletproofsoftware](https://github.com/BulletproofSoftwareAI/bulletproofsoftware) installs
+the whole Bulletproof toolset as one Docker Compose stack, and this gateway is one of its
+services. That suite's release one is in progress and not published yet.
+
+- The suite's `components.lock` pins this repo at tag `v1.2.15`, commit
+  `d61014a6d4f68fe5256da330be51f950ff72dd60`, for its `python-services` image.
+- The suite builds it with its own `build/components/a2a-gateway.sh`, which installs the
+  stack's own agent registry in place of [`registry/capabilities.yaml`](registry/capabilities.yaml).
+- In the suite's `compose.yaml` (its `main`, `2ce8910`) the gateway runs in its own container,
+  `bulletproofsoftware-a2a-gateway`, and sends its audit events to the stack's
+  event-router. Callers reach it through the stack's front door, under `/api/a2a-gateway/`,
+  with an `X-API-Key`.
+- `main` is one commit ahead of that pin: `75ad8b1` raises `opentelemetry-api` from 1.45.1
+  to 1.45.2 in `requirements.txt` and `requirements-dev.txt`. The pinned commit still locks
+  1.45.1.
+
 ## Security
 
 See [SECURITY.md](SECURITY.md) for the threat model, the trust-level design, and
