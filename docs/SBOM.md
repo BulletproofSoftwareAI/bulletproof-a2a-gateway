@@ -83,7 +83,14 @@ extra: `starlette`, `anyio`, `idna`, `typing_extensions`, `typing-inspection`,
 
 ## Supply-chain scanning
 
-Scanned 2026-10-29 with Trivy 0.69.1:
+The 1.2.16 release image was scanned on 2026-11-28 with `trivy image --severity
+HIGH,CRITICAL`; [SECURITY-ACCEPTED-RISK.md](SECURITY-ACCEPTED-RISK.md) is that scan's report.
+It accepts **53 HIGH** (0 CRITICAL) in Debian 13.8 base packages: 13 CVEs, in the util-linux
+family, libacl1, systemd libraries, ncurses, perl-base, SQLite and OpenSSL, for which Debian has
+published **no fix**. The release rule behind that report blocks any HIGH or CRITICAL that has a
+fix and any in a Python package, so none is in the image's Python packages.
+
+The earlier scan, 2026-10-29 with Trivy 0.69.1 (1.2.0 on Debian 13.7):
 
 | Target | Command | CRITICAL | HIGH |
 |--------|---------|---------:|-----:|
@@ -91,9 +98,8 @@ Scanned 2026-10-29 with Trivy 0.69.1:
 | Container image, Python packages | `trivy image --severity HIGH,CRITICAL <image>` | 0 | 0 |
 | Container image, Debian 13.7 OS packages | same | 0 | **44** |
 
-The 44 HIGH are 8 CVEs in Debian base packages (util-linux family, libacl1, systemd libraries,
-ncurses, perl-base) for which Debian has published **no fix**; each is listed in
-[SECURITY-ACCEPTED-RISK.md](SECURITY-ACCEPTED-RISK.md). For comparison, the 1.1.0 image
+Those 44 HIGH were 8 CVEs (util-linux family, libacl1, systemd libraries, ncurses, perl-base),
+none with a Debian fix. For comparison, the 1.1.0 image
 (`python:3.11-slim` + `curl`) scanned at 50 HIGH: the same base-OS findings plus `curl` /
 `libcurl4t64` (CVE-2026-12064, CVE-2026-8458) and two in setuptools' vendored `jaraco.context`
 and `wheel`, all removed in 1.2.0.

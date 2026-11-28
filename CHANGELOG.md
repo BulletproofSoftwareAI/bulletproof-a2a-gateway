@@ -2,7 +2,7 @@
 
 All notable changes to `bulletproof-a2a-gateway` are recorded here. The project follows
 [Semantic Versioning](https://semver.org/). The version has one source,
-`src/__init__.py` (`__version__`); `/health`, the A2A agent card and the OpenAPI schema all
+`src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
 ## 1.2.16 — 2026-11-28 standalone compose install; opentelemetry-api 1.45.2
