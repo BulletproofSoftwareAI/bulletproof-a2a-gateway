@@ -444,7 +444,7 @@
       "version": "3.20"
     },
     {
-      "bom-ref": "opentelemetry-api==1.45.1",
+      "bom-ref": "opentelemetry-api==1.45.2",
       "description": "OpenTelemetry Python API",
       "externalReferences": [
         {
@@ -467,9 +467,9 @@
         }
       ],
       "name": "opentelemetry-api",
-      "purl": "pkg:pypi/opentelemetry-api@1.45.1",
+      "purl": "pkg:pypi/opentelemetry-api@1.45.2",
       "type": "library",
-      "version": "1.45.1"
+      "version": "1.45.2"
     },
     {
       "bom-ref": "pydantic==2.14.1",
@@ -897,7 +897,7 @@
         "PyYAML==6.0.3",
         "annotated-doc==0.0.5",
         "httpx==0.28.1",
-        "opentelemetry-api==1.45.1",
+        "opentelemetry-api==1.45.2",
         "pydantic==2.14.1",
         "starlette==1.10.0",
         "typing-inspection==0.4.4",
@@ -937,7 +937,7 @@
       "dependsOn": [
         "typing_extensions==4.16.0"
       ],
-      "ref": "opentelemetry-api==1.45.1"
+      "ref": "opentelemetry-api==1.45.2"
     },
     {
       "dependsOn": [
@@ -975,7 +975,7 @@
         "PyYAML==6.0.3",
         "anyio==4.15.1",
         "httpx==0.28.1",
-        "opentelemetry-api==1.45.1",
+        "opentelemetry-api==1.45.2",
         "typing_extensions==4.16.0"
       ],
       "ref": "starlette==1.10.0"

@@ -17,8 +17,10 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
 > application --output-reproducible <venv>/bin/python`, where `<file>` is a minimal PEP 621
 > `pyproject.toml` that names the project, its version (`src/__init__.py`) and the
 > `requirements.in` ranges. Regenerate it the same way after you change the lock.
-> 1.2.1 to 1.2.15 change no dependency, so the component list still matches the lock; only the root
-> component still reads 1.2.0.
+> 1.2.1 to 1.2.15 change no dependency. 1.2.16 updates `opentelemetry-api` 1.45.1 -> 1.45.2 in the
+> lock, and the JSON lists 1.45.2 (regenerated the same way on 2026-11-28; that one component is
+> the only difference), so the component list matches the lock; only the root component still
+> reads 1.2.0.
 
 > **Reproducibility.** Since 1.2.0, `requirements.txt` is a hash-pinned lock compiled from
 > `requirements.in` (`uv pip compile … --generate-hashes`; the exact command is in the file's
