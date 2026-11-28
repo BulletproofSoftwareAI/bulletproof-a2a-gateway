@@ -52,10 +52,39 @@ curl -s http://localhost:8100/health
 curl -s http://localhost:8100/api/v1/agents -H 'X-API-Key: dev-key'
 ```
 
-Or via Docker (`Dockerfile` included; exposes 8100). The image contains only the
-gateway: discovery works out of the box, but invoking an agent needs that agent's CLI
-inside the container — see the runtime caveat in
-[`docs/INSTALL.md`](docs/INSTALL.md#2-docker).
+### With Docker Compose
+
+```bash
+cp .env.example .env
+sed -i.bak -e "s/^API_KEYS=.*/API_KEYS=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')/" \
+           -e "s/^A2A_INVOKER_EXECUTOR=.*/A2A_INVOKER_EXECUTOR=echo/" .env && rm .env.bak
+docker compose up -d --build --wait
+KEY=$(sed -n 's/^API_KEYS=//p' .env)
+
+curl -s http://127.0.0.1:8100/health
+curl -s http://127.0.0.1:8100/api/v1/agents -H "X-API-Key: $KEY"
+JOB=$(curl -s -X POST http://127.0.0.1:8100/api/v1/agents/example-reviewer/invoke \
+  -H "X-API-Key: $KEY" -H 'Content-Type: application/json' \
+  -d '{"prompt":"hello","caller_id":"readme"}' | python3 -c 'import json,sys; print(json.load(sys.stdin)["job_id"])')
+curl -s http://127.0.0.1:8100/api/v1/jobs/$JOB -H "X-API-Key: $KEY"   # echo returns the prompt
+```
+
+[`compose.yaml`](compose.yaml) builds the image, reads `.env`, mounts `./registry` read-only
+(edit the registry, then `docker compose restart`) and publishes `127.0.0.1:8100`
+(`A2A_GATEWAY_PORT` in `.env` moves it). `docker compose down` stops it.
+
+**The image contains the gateway only, no agent runtime.** Discovery, the `echo` executor and
+MCP `tools/list` work as shipped. Real invocation with the `subprocess` executor needs the CLI
+that `A2A_INVOKER_TEMPLATE` names to exist inside the container (build your own image on top of
+this one, or mount it in); otherwise run the gateway on a host that has the runtime (below).
+See the runtime caveat in [`docs/INSTALL.md`](docs/INSTALL.md#2-docker). The audit sink default
+(`http://localhost:8085/events`) points at the container itself; to reach an event router on the
+host, set `A2A_AUDIT_EVENT_ROUTER_URL=http://host.docker.internal:8085/events`. Audit is
+best-effort, so an unreachable sink only logs a warning.
+
+Ports follow the suite's shared table:
+[bulletproof-marketplace/PORTS.md](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/PORTS.md)
+(a2a-gateway owns 8100).
 
 To run it on a host that already has your agent runtime (for example the `claude` CLI),
 use the launchd / systemd service files and health watchdog in [`deploy/`](deploy/).
