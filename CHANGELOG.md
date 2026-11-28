@@ -5,6 +5,38 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the OpenAPI schema all
 report it.
 
+## 1.2.16 — 2026-11-28 standalone compose install; opentelemetry-api 1.45.2
+
+No change to the gateway's code. A compose file for a standalone install, one dependency
+update, and a base image pinned by digest.
+
+### Added
+
+- `compose.yaml`: builds the image, reads `.env`, mounts `./registry` read-only, maps
+  `host.docker.internal` for an audit sink on the host, and publishes
+  `127.0.0.1:${A2A_GATEWAY_PORT:-8100}` with a healthcheck (#10). The README quick start
+  generates `API_KEYS`, selects the echo executor and walks health, discovery, invoke and job
+  read; it says plainly that real invocation needs the agent CLI inside the container, and
+  links the suite's shared port table. `.env.example` documents `A2A_GATEWAY_PORT`.
+
+### Security
+
+- `opentelemetry-api` 1.45.1 -> 1.45.2 (CVE-2026-126360, GHSA-mf5v-w3w3-f6cg: denial of service
+  through quadratic-time `traceparent` parsing), a transitive dependency via `fastapi` (#8).
+  `requirements.txt` and `requirements-dev.txt` are regenerated with the command in each
+  file's header.
+
+### Build
+
+- The Dockerfile's base image is pinned by digest:
+  `python:3.12-slim@sha256:5b5fe805d367f8f5a359ded6ab2652b7f9a206453ee6ee789c0045ba6ec15016`.
+
+### Documentation
+
+- `docs/HOW-TO-USE.md` response examples read 1.2.16. `docs/SBOM.md` and
+  `docs/a2a-gateway.cyclonedx.json` list `opentelemetry-api` 1.45.2.
+- The NotebookLM media set is regenerated for the suite's v1.0.0 (#11).
+
 ## 1.2.15 — 2026-11-14 agent stderr stays in the gateway log; MCP failed runs show the reference id
 
 One fix from the 2026-11-13 triage of the 2026-11-10 org security review (row 22) and its
