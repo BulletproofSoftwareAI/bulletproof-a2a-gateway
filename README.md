@@ -58,7 +58,7 @@ curl -s http://localhost:8100/api/v1/agents -H 'X-API-Key: dev-key'
 cp .env.example .env
 sed -i.bak -e "s/^API_KEYS=.*/API_KEYS=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')/" \
            -e "s/^A2A_INVOKER_EXECUTOR=.*/A2A_INVOKER_EXECUTOR=echo/" .env && rm .env.bak
-docker compose up -d --build --wait
+docker compose up -d --wait   # pulls the published image (pinned by digest in compose.yaml)
 KEY=$(sed -n 's/^API_KEYS=//p' .env)
 
 curl -s http://127.0.0.1:8100/health
