@@ -1,0 +1,34 @@
+# Standalone stack for bulletproof-a2a-gateway: the gateway alone, on 127.0.0.1:8100.
+#
+#   cp .env.example .env        # then set API_KEYS (and A2A_INVOKER_EXECUTOR=echo to smoke-test; README)
+#   docker compose up -d --build --wait
+#   curl -s http://127.0.0.1:8100/health
+#
+# Settings come from .env. The registry is mounted read-only from ./registry, so editing
+# registry/capabilities.yaml needs only `docker compose restart`, not a rebuild.
+#
+# The image holds the gateway only, no agent runtime: discovery, the echo executor and MCP
+# tools/list work as is; the subprocess executor needs the CLI named in A2A_INVOKER_TEMPLATE
+# inside the container (docs/INSTALL.md, "Runtime caveat").
+#
+# Host port: A2A_GATEWAY_PORT (default 8100). The suite port table:
+# https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/PORTS.md
+
+services:
+  a2a-gateway:
+    build: .
+    env_file: .env
+    volumes:
+      - ./registry:/app/registry:ro
+    # Lets A2A_AUDIT_EVENT_ROUTER_URL=http://host.docker.internal:8085/events reach a router on
+    # the host on Linux too (Docker Desktop defines the name already).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${A2A_GATEWAY_PORT:-8100}:8100"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import sys, urllib.request; sys.exit(0 if urllib.request.urlopen('http://127.0.0.1:8100/health', timeout=4).status == 200 else 1)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
