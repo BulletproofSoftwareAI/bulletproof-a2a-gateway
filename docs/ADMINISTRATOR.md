@@ -6,8 +6,10 @@ Operational reference for running, configuring, and securing the gateway.
 
 The gateway is env-driven. Started with `python -m src`, it loads `./.env` when that file
 exists; variables already in the process environment take precedence. Started with
-`uvicorn src.main:app` (or `deploy/run-gateway.sh`), `.env` is not loaded by the app — export
-the vars into the process environment (see [INSTALL.md](INSTALL.md)).
+`uvicorn src.main:app`, `.env` is not loaded by the app — export the vars into the process
+environment (see [INSTALL.md](INSTALL.md)). `deploy/run-gateway.sh` does that for you: it
+sources `A2A_GATEWAY_ENV_FILE` (default `$A2A_GATEWAY_DIR/.env`, mode 600 or 400) before it
+starts uvicorn (see [`deploy/README.md`](../deploy/README.md)).
 
 | Variable | Default | Used by | Purpose |
 |----------|---------|---------|---------|

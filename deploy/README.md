@@ -26,8 +26,8 @@ cp .env.example .env && chmod 600 .env   # set API_KEYS, A2A_INVOKER_TEMPLATE, .
 ```
 
 Release tags (`vMAJOR.MINOR.PATCH`) are created when a version is released, so pin the release
-tag of the version you want. If `git tag -l 'v*'` lists none yet, skip the `git checkout` and
-stay on the default branch; `/health` reports the version you are running.
+tag of the version you want; the newest is the last line of `git tag -l 'v*' --sort=v:refname`.
+`/health` reports the version you are running.
 
 `run-gateway.sh` refuses to start if the env file is readable by anyone but you, if
 `API_KEYS` is empty, or if the `subprocess` executor's CLI is not on `PATH`. Each refusal exits
