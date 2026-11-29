@@ -58,7 +58,7 @@ curl -s http://localhost:8100/api/v1/agents -H 'X-API-Key: dev-key'
 cp .env.example .env
 sed -i.bak -e "s/^API_KEYS=.*/API_KEYS=$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')/" \
            -e "s/^A2A_INVOKER_EXECUTOR=.*/A2A_INVOKER_EXECUTOR=echo/" .env && rm .env.bak
-docker compose up -d --build --wait
+docker compose up -d --wait   # pulls the published image (pinned by digest in compose.yaml)
 KEY=$(sed -n 's/^API_KEYS=//p' .env)
 
 curl -s http://127.0.0.1:8100/health
@@ -69,9 +69,9 @@ JOB=$(curl -s -X POST http://127.0.0.1:8100/api/v1/agents/example-reviewer/invok
 curl -s http://127.0.0.1:8100/api/v1/jobs/$JOB -H "X-API-Key: $KEY"   # echo returns the prompt
 ```
 
-[`compose.yaml`](compose.yaml) builds the image, reads `.env`, mounts `./registry` read-only
-(edit the registry, then `docker compose restart`) and publishes `127.0.0.1:8100`
-(`A2A_GATEWAY_PORT` in `.env` moves it). `docker compose down` stops it.
+[`compose.yaml`](compose.yaml) pulls the release image (pinned by digest), reads `.env`, mounts
+`./registry` read-only (edit the registry, then `docker compose restart`) and publishes
+`127.0.0.1:8100` (`A2A_GATEWAY_PORT` in `.env` moves it). `docker compose down` stops it.
 
 **The image contains the gateway only, no agent runtime.** Discovery, the `echo` executor and
 MCP `tools/list` work as shipped. Real invocation with the `subprocess` executor needs the CLI
