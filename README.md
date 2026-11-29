@@ -167,6 +167,33 @@ change when upgrading (1.2.0, for example, makes `capabilities` required on ever
 registry entry). Update steps for a host install are in
 [`deploy/README.md`](deploy/README.md#4-updating).
 
+## Place in the Bulletproof suite
+
+[bulletproofsoftware](https://github.com/BulletproofSoftwareAI/bulletproofsoftware) runs
+the Bulletproof tools as one Docker Compose stack.
+[Bulletproof suite v1.0.0](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.0),
+released 2026-11-28, records:
+
+- **Pinned release.** `components.lock` pins this repo at tag `v1.2.15`, commit
+  `d61014a6d4f68fe5256da330be51f950ff72dd60`, for the `python-services` image.
+  `v1.2.16` is not in that release.
+- **How it is built there.** `build/components/a2a-gateway.sh` installs `src/` under
+  `/opt/bp/a2a-gateway` in a venv filled from a hash-pinned requirements file. It changes
+  one of v1.2.15's pins, in `build/components/a2a-gateway.overrides`: `opentelemetry-api`
+  1.45.2 in place of 1.45.1 (GHSA-mf5v-w3w3-f6cg). It installs the stack's own agent
+  registry in place of [`registry/capabilities.yaml`](registry/capabilities.yaml). That
+  registry lists no agent, so discovery, the agent card and the MCP bridge answer with an
+  empty list.
+- **How it runs there.** It has its own container, `bulletproofsoftware-a2a-gateway` by
+  default, from the `python-services` image. The gateway listens on `127.0.0.1:8100` inside
+  it and is reached only through that container's relay on port 8180, by the front door
+  and the home app. It keeps no state on disk, and it sends its audit events to the
+  stack's event-router.
+- **API access there.** The front door relays only the routes that check `X-API-Key`
+  themselves (`/api/a2a-gateway/api/v1/agents`, `.../agents/*/invoke`, `.../jobs/*` and
+  `/api/a2a-gateway/mcp`), once setup is complete and only when the request has an
+  `X-API-Key` header (401 otherwise). The gateway checks the key's value.
+
 ## Security
 
 See [SECURITY.md](SECURITY.md) for the threat model, the trust-level design, and
