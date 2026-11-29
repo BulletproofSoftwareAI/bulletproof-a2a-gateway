@@ -1,7 +1,7 @@
 # Standalone stack for bulletproof-a2a-gateway: the gateway alone, on 127.0.0.1:8100.
 #
 #   cp .env.example .env        # then set API_KEYS (and A2A_INVOKER_EXECUTOR=echo to smoke-test; README)
-#   docker compose up -d --build --wait
+#   docker compose up -d --wait   # pulls the release image pinned below
 #   curl -s http://127.0.0.1:8100/health
 #
 # Settings come from .env. The registry is mounted read-only from ./registry, so editing

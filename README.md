@@ -69,9 +69,9 @@ JOB=$(curl -s -X POST http://127.0.0.1:8100/api/v1/agents/example-reviewer/invok
 curl -s http://127.0.0.1:8100/api/v1/jobs/$JOB -H "X-API-Key: $KEY"   # echo returns the prompt
 ```
 
-[`compose.yaml`](compose.yaml) builds the image, reads `.env`, mounts `./registry` read-only
-(edit the registry, then `docker compose restart`) and publishes `127.0.0.1:8100`
-(`A2A_GATEWAY_PORT` in `.env` moves it). `docker compose down` stops it.
+[`compose.yaml`](compose.yaml) pulls the release image (pinned by digest), reads `.env`, mounts
+`./registry` read-only (edit the registry, then `docker compose restart`) and publishes
+`127.0.0.1:8100` (`A2A_GATEWAY_PORT` in `.env` moves it). `docker compose down` stops it.
 
 **The image contains the gateway only, no agent runtime.** Discovery, the `echo` executor and
 MCP `tools/list` work as shipped. Real invocation with the `subprocess` executor needs the CLI
