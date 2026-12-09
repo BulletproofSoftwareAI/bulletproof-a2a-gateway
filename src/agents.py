@@ -39,6 +39,9 @@ class AgentSpec:
     max_tokens: int = 16384
     externally_callable: bool = True
     trust_level: str = "standard"  # standard | elevated
+    # Data classification of what this agent handles; the resource
+    # classification AAB evaluates for invokes of it (src/authz.py).
+    classification: Optional[str] = None
 
 
 def _registry_path() -> Path:
@@ -132,6 +135,20 @@ def _parse_externally_callable(entry: dict, path: Path) -> bool:
     return value
 
 
+def _parse_classification(entry: dict, path: Path) -> Optional[str]:
+    """Read one entry's optional ``classification``: a plain lower-case label."""
+    agent_id = entry.get("agent_id", "<missing agent_id>")
+    value = entry.get("classification")
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value or len(value) > 64 or value != value.strip().lower():
+        raise ValueError(
+            f"agent '{agent_id}' in {path} has classification {value!r}; it must be a "
+            "lower-case label from the AAB policy's classification_levels."
+        )
+    return value
+
+
 def _load_yaml_registry() -> Dict[str, AgentSpec]:
     path = _registry_path()
     if not path.exists():
@@ -154,6 +171,7 @@ def _load_yaml_registry() -> Dict[str, AgentSpec]:
             max_tokens=int(entry.get("max_tokens", 16384)),
             externally_callable=True,
             trust_level=_parse_trust_level(entry, path),
+            classification=_parse_classification(entry, path),
         )
         registry[spec.agent_id] = spec
     logger.info("Loaded %d agents from %s", len(registry), path)

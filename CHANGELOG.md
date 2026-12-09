@@ -5,6 +5,26 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
+## Unreleased — AAB authorization (policy enforcement point)
+
+### Added
+
+- `src/authz.py`: with `AAB_URL` set, every invoke on REST and MCP is authorized by the
+  bulletproof-authz-broker control plane before it runs, on a decision signed by the pinned
+  node key and bound to the exact call; fail closed when AAB is unreachable, with the outage
+  reported on recovery. Callers send `X-AAB-Principal` / `X-AAB-Delegation`. The invoked
+  agent receives `AAB_DELEGATION_CHAIN`. `AAB_REQUIRED=1` refuses invokes while AAB is not
+  configured. Off by default: without `AAB_URL` behaviour is unchanged.
+- Registry entries accept an optional `classification`.
+- `tests/test_authz.py`, including a routing test that every invoking route is gated.
+
+### Changed
+
+- `AAB_PEP_TOKEN` is in `GATEWAY_SECRET_ENV` and never reaches an agent process.
+- `cryptography` (Ed25519 verification) added to `requirements.in`; `requirements.txt` and
+  `requirements-dev.txt` regenerated with the command in each file's header (adds
+  `cryptography`, `cffi`, `pycparser`; no other pin changed).
+
 ## 1.2.16 — 2026-11-28 standalone compose install; opentelemetry-api 1.45.2
 
 No change to the gateway's code. A compose file for a standalone install, one dependency

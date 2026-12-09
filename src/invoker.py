@@ -79,6 +79,7 @@ from dataclasses import dataclass
 from typing import Optional
 
 from .log_safety import get_logger
+from . import authz
 from .text_safety import class_name, encodes_as_utf8
 
 # One-line records: see src/log_safety.py.
@@ -96,6 +97,8 @@ GATEWAY_SECRET_ENV = (
     "ELEVATED_API_KEYS",
     "A2A_AUDIT_EVENT_ROUTER_TOKEN",
     "A2A_GATEWAY_ENV_FILE",
+    # The gateway's credential for the AAB control plane (src/authz.py).
+    "AAB_PEP_TOKEN",
 )
 
 
@@ -104,8 +107,16 @@ class InvokerConfigError(RuntimeError):
 
 
 def child_env() -> dict[str, str]:
-    """The environment for an agent process: ours, minus GATEWAY_SECRET_ENV."""
-    return {k: v for k, v in os.environ.items() if k not in GATEWAY_SECRET_ENV}
+    """The environment for an agent process: ours, minus GATEWAY_SECRET_ENV.
+
+    When AAB authorized this invoke, the agent also receives the delegation
+    chain it acts under (``AAB_DELEGATION_CHAIN``), so its own calls are
+    bounded by its caller's authority. A chain value inherited from the
+    gateway's own environment is never passed on.
+    """
+    env = {k: v for k, v in os.environ.items() if k not in GATEWAY_SECRET_ENV and k != authz.CHAIN_ENV}
+    env.update(authz.child_chain_env())
+    return env
 
 
 def _same_dir(a: str, b: str) -> bool:

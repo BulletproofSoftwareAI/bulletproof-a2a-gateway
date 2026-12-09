@@ -35,6 +35,9 @@
 #                        deliberately NOT on the public agent card: it reveals
 #                        which agents can execute or write.
 #   max_tokens           Advisory ceiling published in discovery responses.
+#   classification       Optional. With AAB authorization on (AAB_URL), the
+#                        data classification AAB evaluates for invokes of this
+#                        agent; defaults to AAB_A2A_CLASSIFICATION (internal).
 #
 # See docs/ADMINISTRATOR.md for the full schema and
 # registry/capabilities.conductor.yaml for a larger registry.
