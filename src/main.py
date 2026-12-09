@@ -28,6 +28,7 @@ from src.adapters.mcp_bridge import (
 )
 from src.audit import close_trail, emit_audit_event
 from src.auth import require_api_key, is_elevated_key
+from src import authz
 from src.invoker import InvocationResult, checked_result, invoke_agent  # noqa: F401 - tests build results from main
 from src.log_safety import get_logger
 from src.rate_limiter import rate_limiter
@@ -126,8 +127,11 @@ async def _run_agent_job(
     context: Optional[str],
     caller_id: str,
     trust_level: str,
+    child_chain: Optional[list] = None,
 ) -> None:
     """Background task that runs an agent invocation and updates the job record."""
+    # The delegation chain the invoked agent acts under (src/authz.py).
+    authz.current_child_chain.set(child_chain)
     job = _jobs.get(job_id)
     if not job:
         logger.error("Job %s not found in store", job_id)
@@ -387,6 +391,14 @@ async def invoke_agent_endpoint(
             ),
         )
 
+    # Authorization: every invoke blocks on the AAB control plane when it is
+    # configured (src/authz.py). After the trust check, so a standard key is
+    # still refused an elevated agent without a round trip.
+    try:
+        child_chain = await authz.authorize_invoke(http_request.headers, agent_id, agent.classification)
+    except authz.AuthzDenied as exc:
+        raise HTTPException(status_code=exc.status, detail=exc.body) from None
+
     # Create job
     job_id = str(uuid.uuid4())
     job = JobRecord(
@@ -418,6 +430,7 @@ async def invoke_agent_endpoint(
         request.context,
         request.caller_id,
         agent.trust_level,
+        child_chain,
     )
 
     logger.info("Job %s created for agent %s by caller %s", job_id, _lg(agent_id), _lg(request.caller_id))

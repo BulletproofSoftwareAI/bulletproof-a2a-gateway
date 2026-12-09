@@ -32,6 +32,7 @@ from .. import __version__
 from ..agents import AgentSpec, get_agent, list_agents
 from ..audit import close_trail, emit_audit_event
 from ..auth import require_api_key, is_elevated_key
+from .. import authz
 from ..invoker import checked_result, invoke_agent
 from ..log_safety import get_logger
 from ..rate_limiter import rate_limiter
@@ -263,6 +264,13 @@ async def mcp_endpoint(
             rate_limiter.check(caller_id)
         except HTTPException as exc:
             return _jsonrpc_error(req_id, -32429, exc.detail)
+
+        # Authorization through AAB, exactly as on the REST path (src/authz.py).
+        try:
+            child_chain = await authz.authorize_invoke(request.headers, agent_id, agent.classification)
+        except authz.AuthzDenied as exc:
+            return _jsonrpc_error(req_id, -32603, f"not authorized: {exc.body.get('reason')}", exc.body)
+        authz.current_child_chain.set(child_chain)
 
         # Audit + invoke (synchronous over MCP)
         job_id = uuid.uuid4().hex

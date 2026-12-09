@@ -74,6 +74,40 @@ credential, so it *is* authorization: a caller-supplied `X-Trust-Level` header i
 and forging `X-Trust-Level: elevated` does not elevate anything. With `ELEVATED_API_KEYS`
 empty, elevated agents are registered and discoverable but invocable by nobody.
 
+## Authorization (AAB)
+
+The API key says a caller may talk to the gateway; it does not say what an
+agent may do, on whose behalf. Set `AAB_URL`, `AAB_NODE_ID` and
+`AAB_PEP_TOKEN` and the gateway becomes a policy enforcement point for the
+[bulletproof-authz-broker](https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker)
+control plane (`src/authz.py`):
+
+- Every invoke, REST and MCP, blocks on `POST /v1/decide` for
+  `a2a.invoke:invoke` on `agent:<agent_id>` before a job is created. The
+  existing trust-level check still runs first.
+- Callers send `X-AAB-Principal` (base64url JSON: `agent_class`,
+  `agent_version`, `agent_instance`, `identity` with its proof) and, when
+  acting for another agent, `X-AAB-Delegation` (base64url JSON list of
+  `{agent_instance, decision_id}` links). No principal: `401`.
+- The gateway acts only on a decision whose Ed25519 signature verifies
+  against `AAB_NODE_ID` and which echoes this exact call (principal, chain,
+  action, resource, surface), unexpired. Anything else is denied. A decision
+  that carries obligations (a brokered credential) is denied: the gateway
+  will not hand a secret to an agent process.
+- `deny` and `escalate` answer `403` with the reason (and `escalation_id` to
+  retry with once a human approves). AAB unreachable: `503`, fail closed; the
+  outage is reported to AAB once it answers again.
+- On allow, the invoked agent receives `AAB_DELEGATION_CHAIN` (JSON): its
+  caller's chain plus this hop, so the agent's own calls are bounded by its
+  caller's authority. A value of that variable in the gateway's environment is
+  never passed on, and `AAB_PEP_TOKEN` is in `GATEWAY_SECRET_ENV`.
+- `AAB_REQUIRED=1` refuses every invoke while `AAB_URL` is unset.
+- A registry entry's optional `classification` is the resource classification
+  evaluated for invokes of that agent.
+
+`tests/test_authz.py` includes a routing test: every route must be classified
+as invoking or read-only, and no invoking route runs an agent on a deny.
+
 ## Rate limiting
 
 `src/rate_limiter.py` is an in-memory sliding-window limiter keyed by `caller_id`, sized by
