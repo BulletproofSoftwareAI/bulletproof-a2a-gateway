@@ -5,7 +5,7 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
-## Unreleased — AAB authorization (policy enforcement point)
+## 1.2.17 — 2026-12-09 — AAB authorization (policy enforcement point)
 
 ### Added
 
@@ -24,6 +24,23 @@ report it.
 - `cryptography` (Ed25519 verification) added to `requirements.in`; `requirements.txt` and
   `requirements-dev.txt` regenerated with the command in each file's header (adds
   `cryptography`, `cffi`, `pycparser`; no other pin changed).
+- `compose.yaml` pulls the published release image by digest instead of building it (#13).
+  It still names the 1.2.16 image until the 1.2.17 image is published and repinned.
+- CI: CodeQL Action v3 -> v4.39.3, pinned by commit (#16).
+
+### Security
+
+- `cryptography` is locked at 50.0.2 (range `>=50.0.2,<51.0`). The release image scan blocked
+  the 46.0.7 that PR #17 locked: CVE-2026-69247, CVE-2026-69249 and GHSA-537c-gmf6-5ccf, all
+  HIGH and fixed upstream. No release shipped 46.0.7.
+- Release image: 47 HIGH accepted in Debian 13.8 base packages with no upstream fix (down from
+  53; Debian fixed the two OpenSSL CVEs). See `docs/SECURITY-ACCEPTED-RISK.md`.
+
+### Documentation
+
+- README: the gateway's place in Bulletproof suite v1.0.0 (#15). ADMINISTRATOR.md, SBOM.md,
+  deploy/README.md and the CHANGELOG header corrected against the code (#14).
+- `docs/SBOM.md` and `docs/a2a-gateway.cyclonedx.json` regenerated for 1.2.17 (26 components).
 
 ## 1.2.16 — 2026-11-28 standalone compose install; opentelemetry-api 1.45.2
 
