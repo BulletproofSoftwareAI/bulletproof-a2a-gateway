@@ -27,7 +27,7 @@ import pytest
 from tests.conftest import API_KEY
 from tests.test_authz import MockPDP, aab  # noqa: F401  (aab is a fixture)
 
-VECTORS_SHA256 = "5bc891cc844b669c195c8a9c2be95a7e2aa746d06dfd6ed1731f43c1d2c5f682"
+VECTORS_SHA256 = "bd098fd773f81e7599a1acc0cf70382c60b66dec67e46c6c21be7b810b0f2311"
 RAW = (Path(__file__).parent / "fixtures" / "aab-principal-v1" / "vectors.json").read_bytes()
 DOC = json.loads(RAW)
 REFUSED_AT_PEP = {"missing_header", "malformed_header"}
