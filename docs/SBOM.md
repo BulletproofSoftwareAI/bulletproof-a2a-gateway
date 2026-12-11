@@ -9,9 +9,9 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
   [`requirements.in`](../requirements.in) and locked, with hashes, in
   [`requirements.txt`](../requirements.txt).
 
-> **The committed JSON describes 1.2.17.** Its root component is `bulletproof-a2a-gateway`
-> 1.2.17 and its 26 components are exactly the versions in the `requirements.txt` lock. It was
-> regenerated on 2026-12-09 with `cyclonedx-py` 7.3.1 (first generated for 1.2.0 on 2026-10-29):
+> **The committed JSON describes 1.2.18.** Its root component is `bulletproof-a2a-gateway`
+> 1.2.18 and its 26 components are exactly the versions in the `requirements.txt` lock. It was
+> regenerated on 2026-12-11 with `cyclonedx-py` 7.3.1 (first generated for 1.2.0 on 2026-10-29):
 > `pip install --require-hashes -r requirements.txt` into a fresh virtualenv, `pip` removed
 > (as in the Docker image), then `cyclonedx-py environment --pyproject <file> --mc-type
 > application --output-reproducible <venv>/bin/python`, where `<file>` is a minimal PEP 621
@@ -20,7 +20,8 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
 > 1.2.1 to 1.2.15 change no dependency. 1.2.16 updates `opentelemetry-api` 1.45.1 -> 1.45.2.
 > 1.2.17 adds `cryptography` (Ed25519 verification of AAB decisions, `src/authz.py`) and with it
 > `cffi` and `pycparser`; those three components and the root version are the only differences
-> from the 1.2.16 JSON.
+> from the 1.2.16 JSON. 1.2.18 changes no dependency; the root version is the only difference
+> from the 1.2.17 JSON.
 
 > **Reproducibility.** Since 1.2.0, `requirements.txt` is a hash-pinned lock compiled from
 > `requirements.in` (`uv pip compile … --generate-hashes`; the exact command is in the file's

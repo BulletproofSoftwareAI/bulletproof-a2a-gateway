@@ -1150,7 +1150,7 @@
       "bom-ref": "root-component",
       "name": "bulletproof-a2a-gateway",
       "type": "application",
-      "version": "1.2.17"
+      "version": "1.2.18"
     },
     "properties": [
       {
