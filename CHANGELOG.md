@@ -5,6 +5,37 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
+## 1.2.18 — 2026-12-11 — signed release through the shared workflow
+
+No change to the gateway's code or dependencies. The image is rebuilt from the same lock.
+
+### Added
+
+- `.github/workflows/release.yml`: a published release runs gitleaks over the released history,
+  builds `linux/amd64` and `linux/arm64`, scans the image with trivy (a fixable HIGH or
+  CRITICAL fails the release), pushes it to GHCR, signs it keyless with cosign and attaches an
+  SPDX SBOM and checksums, through the organisation's shared `tool-release` workflow (#22).
+  A pull request that changes the image's inputs gets a dry run.
+- `tests/test_contract_aab_principal_v1.py`: the authz broker's published `aab-principal-v1`
+  vectors (28, vendored in `tests/fixtures/aab-principal-v1/` and pinned by the broker's
+  sha256) run through the real invoke path. Missing and malformed `X-AAB-Principal` headers
+  are refused at the gateway and never reach `/v1/decide`; every other vector is forwarded
+  with exactly the principal the broker decodes, and the invoke runs only on the broker's
+  valid verdict (#21).
+
+### Changed
+
+- `compose.yaml` pulls the 1.2.17 release image by digest (#20). It names the 1.2.17 image
+  until the 1.2.18 image is published and repinned.
+- `.gitleaks.toml`: the release secrets scan keeps every default rule and exempts one file,
+  `tests/fixtures/aab-principal-v1/vectors.json` (public TEST ONLY seeds and the identities
+  and proofs derived from them), for only the `jwt` and `generic-api-key` rules (#22).
+
+### Documentation
+
+- `docs/SBOM.md` and `docs/a2a-gateway.cyclonedx.json` regenerated for 1.2.18; the root
+  version is the only difference.
+
 ## 1.2.17 — 2026-12-09 — AAB authorization (policy enforcement point)
 
 ### Added
