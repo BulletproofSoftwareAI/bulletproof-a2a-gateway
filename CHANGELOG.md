@@ -27,9 +27,9 @@ No change to the gateway's code or dependencies. The image is rebuilt from the s
 
 - `compose.yaml` pulls the 1.2.17 release image by digest (#20). It names the 1.2.17 image
   until the 1.2.18 image is published and repinned.
-- `.gitleaks.toml`: the public test fixtures (the `aab-principal-v1` vectors with their
-  TEST ONLY seeds, and synthetic fixtures) are exempt from the release secrets scan, each by
-  file and by only the rules that file trips (#22).
+- `.gitleaks.toml`: the release secrets scan keeps every default rule and exempts one file,
+  `tests/fixtures/aab-principal-v1/vectors.json` (public TEST ONLY seeds and the identities
+  and proofs derived from them), for only the `jwt` and `generic-api-key` rules (#22).
 
 ### Documentation
 
