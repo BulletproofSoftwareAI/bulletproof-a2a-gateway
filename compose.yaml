@@ -17,7 +17,7 @@
 services:
   a2a-gateway:
     # The published release image, pinned by digest (built from this repo's release tag).
-    image: ghcr.io/bulletproofsoftware-ai/bulletproof-a2a-gateway:1.2.17@sha256:8103487151ef9d498ac0d4c2e0023f83fd63187abb2f6e4deb6de6da81ae6e6f
+    image: ghcr.io/bulletproofsoftwareai/bulletproof-a2a-gateway:1.2.18@sha256:ce80d5801e8992588c28efcbc41de056eb33830ff228b7122da82b607b0a9717
     env_file: .env
     volumes:
       - ./registry:/app/registry:ro
