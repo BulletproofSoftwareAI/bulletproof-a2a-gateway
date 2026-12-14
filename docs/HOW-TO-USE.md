@@ -33,13 +33,30 @@ curl -s http://localhost:8100/health
 
 ```json
 {
-  "status": "healthy",
   "service": "a2a-gateway",
-  "version": "1.2.18",
   "agent_count": 3,
-  "timestamp": "2026-07-24T19:00:00.000000+00:00"
+  "timestamp": "2026-12-14T16:57:52.687410+00:00",
+  "contract": "health/v1",
+  "name": "a2a-gateway",
+  "version": "1.2.18",
+  "status": "ok",
+  "checks": [
+    {"name": "registry", "status": "ok", "detail": "3 agents"},
+    {"name": "api_keys", "status": "ok", "detail": "1 configured"},
+    {"name": "authz_broker", "status": "off", "detail": "not configured"},
+    {"name": "audit_sink", "status": "off", "detail": "not configured"}
+  ]
 }
 ```
+
+The answer follows the suite's [health/v1](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/contracts/health-v1.md)
+contract: HTTP 200 while `status` is `ok` or `degraded`, 503 when `down`. `registry` is required
+(`down` if the agent registry cannot be read). The rest are optional: `api_keys` (`off` while
+`API_KEYS` is unset, so every authenticated route refuses), `authz_broker` (`off` without
+`AAB_URL`; `degraded` while the broker is unreachable or the node id or PEP token is missing)
+and `audit_sink` (`off` without `A2A_AUDIT_EVENT_ROUTER_TOKEN`; `degraded` after a failed audit
+POST). `service`, `agent_count` and `timestamp` are kept from the older answer. Before
+health/v1, `status` was `"healthy"`.
 
 ### `GET /api/v1/agents` — discover agents (auth)
 

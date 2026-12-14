@@ -111,11 +111,19 @@ All non-public endpoints require the `X-API-Key` HTTP header. Missing headers yi
 * **Response Sample**:
 ```json
 {
-  "status": "healthy",
   "service": "a2a-gateway",
-  "version": "1.2.15",
   "agent_count": 3,
-  "timestamp": "2026-07-24T19:00:00.000000+00:00"
+  "timestamp": "2026-12-14T16:57:52.687410+00:00",
+  "contract": "health/v1",
+  "name": "a2a-gateway",
+  "version": "1.2.18",
+  "status": "ok",
+  "checks": [
+    {"name": "registry", "status": "ok", "detail": "3 agents"},
+    {"name": "api_keys", "status": "ok", "detail": "1 configured"},
+    {"name": "authz_broker", "status": "off", "detail": "not configured"},
+    {"name": "audit_sink", "status": "off", "detail": "not configured"}
+  ]
 }
 ```
 

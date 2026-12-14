@@ -26,7 +26,8 @@ class TestApiKey:
     def test_health_is_public(self, default_client):
         r = default_client.get("/health")
         assert r.status_code == 200
-        assert r.json()["status"] == "healthy"
+        # health/v1: the status vocabulary is ok/degraded/down ("healthy" before it).
+        assert r.json()["status"] == "ok" and r.json()["contract"] == "health/v1"
 
     def test_agent_card_is_public(self, default_client):
         assert default_client.get("/.well-known/agent.json").status_code == 200
