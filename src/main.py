@@ -5,6 +5,7 @@ over REST, the A2A agent card, and an MCP bridge.
 """
 
 import asyncio
+import os
 import logging
 import uuid
 from contextlib import asynccontextmanager
@@ -26,8 +27,10 @@ from src.adapters.mcp_bridge import (
     MAX_PROMPT_CHARS,
     router as mcp_router,
 )
+from src import audit as audit_module
+from src import health_v1
 from src.audit import close_trail, emit_audit_event
-from src.auth import require_api_key, is_elevated_key
+from src.auth import _load_api_keys, require_api_key, is_elevated_key
 from src import authz
 from src.invoker import InvocationResult, checked_result, invoke_agent  # noqa: F401 - tests build results from main
 from src.log_safety import get_logger
@@ -108,14 +111,6 @@ class JobResponse(BaseModel):
     error: Optional[str] = None
     created_at: str
     completed_at: Optional[str] = None
-
-
-class HealthResponse(BaseModel):
-    status: str
-    service: str
-    version: str
-    agent_count: int
-    timestamp: str
 
 
 # --- Background task for agent invocation ---
@@ -324,16 +319,44 @@ async def _validation_error(_request: Request, exc: RequestValidationError) -> J
 
 # --- Endpoints ---
 
-@app.get("/health", response_model=HealthResponse, tags=["System"])
+@app.get("/health", tags=["System"])
 async def health_check():
-    """Health check endpoint — no authentication required."""
-    return HealthResponse(
-        status="healthy",
-        service="a2a-gateway",
-        version=SERVICE_VERSION,
-        agent_count=len(list_agents()),
-        timestamp=datetime.now(timezone.utc).isoformat(),
-    )
+    """health/v1 (src/health_v1.py), no authentication required. The agent registry is
+    required; API keys, the authorization broker and the audit sink are optional. Built from
+    in-process state: no call to the broker or the sink. The older fields are kept."""
+    checks = []
+    try:
+        agent_count = len(list_agents())
+        checks.append(health_v1.check("registry", "ok", f"{agent_count} agents"))
+    except Exception as exc:  # noqa: BLE001 — a broken registry is the answer, not a 500
+        agent_count = 0
+        checks.append(health_v1.check("registry", "down", type(exc).__name__))
+    checks.append(health_v1.check("api_keys", "ok", f"{len(_load_api_keys())} configured") if _load_api_keys() else
+                  health_v1.check("api_keys", "off", "not configured; API routes refuse every request"))
+    if not authz.enabled():
+        checks.append(health_v1.check("authz_broker", "off", "not configured"))
+    elif not (os.environ.get("AAB_NODE_ID", "").strip() and os.environ.get("AAB_PEP_TOKEN", "").strip()):
+        checks.append(health_v1.check("authz_broker", "degraded", "node id or PEP token missing; invokes denied"))
+    elif authz._outage:
+        checks.append(health_v1.check("authz_broker", "degraded",
+                                      f"unreachable; {int(authz._outage.get('denied_count', 0))} invokes denied"))
+    else:
+        checks.append(health_v1.check("authz_broker", "ok", "no outage"))
+    last = audit_module.SINK_STATUS["last"]
+    if not os.environ.get("A2A_AUDIT_EVENT_ROUTER_TOKEN", "").strip():
+        checks.append(health_v1.check("audit_sink", "off", "not configured"))
+    elif last is None:
+        checks.append(health_v1.check("audit_sink", "ok", "no event yet"))
+    elif last == "ok":
+        checks.append(health_v1.check("audit_sink", "ok", "last event delivered"))
+    else:
+        checks.append(health_v1.check("audit_sink", "degraded", f"last event failed ({last})"))
+    body, code = health_v1.document("a2a-gateway", SERVICE_VERSION, checks, extra={
+        "service": "a2a-gateway",
+        "agent_count": agent_count,
+        "timestamp": datetime.now(timezone.utc).isoformat(),
+    })
+    return JSONResponse(body, status_code=code, headers=health_v1.HEADERS)
 
 
 @app.get("/api/v1/agents", tags=["Agents"])

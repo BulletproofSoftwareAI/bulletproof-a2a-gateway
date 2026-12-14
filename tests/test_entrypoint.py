@@ -134,7 +134,7 @@ def test_python_m_src_serves_with_settings_from_dotenv(tmp_path):
             except (urllib.error.URLError, ConnectionError, OSError):
                 time.sleep(0.2)
         assert status == 200, f"server did not come up; exit={proc.poll()}"
-        assert body["status"] == "healthy"
+        assert body["status"] == "ok" and body["contract"] == "health/v1"
 
         assert _get(f"{base}/api/v1/agents")[0] == 401
         status, agents = _get(f"{base}/api/v1/agents", {"X-API-Key": "entrypoint-test-key"})

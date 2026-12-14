@@ -41,6 +41,10 @@ EVENT_ROUTER_URL = os.environ.get(
 
 DEFAULT_AUDIT_TIMEOUT_S = 1.5
 
+#: The outcome of the last audit POST, for GET /health: None (none yet), "ok", or a short
+#: reason ("HTTP 401", an exception class name). Never a URL or a response body.
+SINK_STATUS: dict[str, str | None] = {"last": None}
+
 
 def _auth_headers() -> dict[str, str]:
     """``Authorization: Bearer`` for the sink when A2A_AUDIT_EVENT_ROUTER_TOKEN is set.
@@ -233,6 +237,7 @@ async def emit_audit_event(
             timeout=AUDIT_TIMEOUT_S, follow_redirects=True
         ) as client:
             r = await client.post(EVENT_ROUTER_URL, json=body, headers=_auth_headers())
+            SINK_STATUS["last"] = "ok" if r.is_success else f"HTTP {r.status_code}"
             if not r.is_success:
                 # The response body carries the sink's reason for rejecting the
                 # event; without it a sink that rejects every event (a 422 on a
@@ -246,6 +251,7 @@ async def emit_audit_event(
                     r.text[:200],
                 )
     except Exception as exc:  # noqa: BLE001 — never break invoke flow on audit failure
+        SINK_STATUS["last"] = class_name(exc)
         logger.warning("audit emission failed: %s", exc)
 
 

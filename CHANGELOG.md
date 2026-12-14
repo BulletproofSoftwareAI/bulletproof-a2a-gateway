@@ -5,6 +5,21 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
+## Unreleased
+
+### Added
+- **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`):
+  `contract`, `name`, `status` and `checks`: `registry` (required), `api_keys`,
+  `authz_broker` and `audit_sink` (optional; `off` when not configured, `degraded` while the
+  broker is unreachable or an audit POST failed, never `down`). Built from in-process state.
+  `service`, `agent_count` and `timestamp` are kept. `tests/test_health_v1.py` covers the
+  contract's conformance list.
+
+### Changed
+- **`status` in `GET /health` is now `ok`, `degraded` or `down`, not `"healthy"`.** A reader
+  that matched `"healthy"` must match `ok` (or `degraded`) instead. The answer is 503 only when
+  the agent registry cannot be read.
+
 ## 1.2.18 — 2026-12-11 — signed release through the shared workflow
 
 No change to the gateway's code or dependencies. The image is rebuilt from the same lock.
