@@ -5,20 +5,60 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
-## Unreleased
+## 1.3.0 — 2026-12-20 — `GET /health` speaks health/v1
+
+Minor: `GET /health` gains the health/v1 fields and a new `status` vocabulary (#26); every
+older field except the `status` value is kept, and no dependency changes.
 
 ### Added
+
 - **`GET /health` speaks health/v1** (bulletproof-marketplace `contracts/health-v1.md`):
   `contract`, `name`, `status` and `checks`: `registry` (required), `api_keys`,
   `authz_broker` and `audit_sink` (optional; `off` when not configured, `degraded` while the
   broker is unreachable or an audit POST failed, never `down`). Built from in-process state.
   `service`, `agent_count` and `timestamp` are kept. `tests/test_health_v1.py` covers the
-  contract's conformance list.
+  contract's conformance list (#26).
 
 ### Changed
-- **`status` in `GET /health` is now `ok`, `degraded` or `down`, not `"healthy"`.** A reader
-  that matched `"healthy"` must match `ok` (or `degraded`) instead. The answer is 503 only when
-  the agent registry cannot be read.
+
+- **`status` in `GET /health` now follows health/v1.** Up to 1.2.18 it was always
+  `"healthy"`. It is now:
+  - `ok` (HTTP 200) when the agent registry is readable and no configured optional check is
+    failing;
+  - `degraded` (HTTP 200) when the registry is readable but a configured optional check fails:
+    `authz_broker` with `AAB_URL` set while the broker is unreachable or `AAB_NODE_ID` /
+    `AAB_PEP_TOKEN` is missing (invokes are denied), or `audit_sink` with
+    `A2A_AUDIT_EVENT_ROUTER_TOKEN` set after the last audit POST failed;
+  - `down` (HTTP 503) only when the agent registry cannot be read (in 1.2.18 that raised a
+    500).
+
+  An unset `API_KEYS`, `AAB_URL` or `A2A_AUDIT_EVENT_ROUTER_TOKEN` gives that check `off`,
+  which never lowers `status`. `service` and `agent_count` (and `timestamp`) are kept. A
+  monitor that matches `"healthy"` no longer sees it in any of these states and will alert;
+  match `ok` (or `ok`/`degraded`) instead. Adopting health/v1 needs no v2 of the contract
+  (bulletproof-marketplace `contracts/health-v1.md` allows new top-level fields beside a
+  service's older ones), and the bulletproofsoftware installer's check treats only `ok` as
+  healthy.
+- `compose.yaml` pulls the 1.2.18 release image by digest (#25). It names the 1.2.18 image
+  until the 1.3.0 image is published and repinned.
+
+### CI
+
+- `.github/workflows/release.yml` pins the shared `tool-release` workflow to `6985bb0`, which
+  retries each cosign sign and attest call on the same digest after intermittent
+  Sigstore/Rekor errors (#24).
+- `.github/workflows/ci.yml`: a new `changes` job skips the build and tests for pull requests
+  that touch only docs or media (`docs/`, `media/`, `*.md`, `.gitignore`, `LICENSE`); the
+  skipped required checks count as passing, and every other pull request, push or API error
+  runs as before (#28).
+
+### Documentation
+
+- `docs/media/infographic.png`: the README infographic regenerated from the README with the
+  suite's common brief, layout and palette (#27).
+- `docs/HOW-TO-USE.md` and `media/system-overview.md` show the health/v1 answer (#26).
+- `docs/SBOM.md` and `docs/a2a-gateway.cyclonedx.json` regenerated for 1.3.0; the root
+  version is the only difference.
 
 ## 1.2.18 — 2026-12-11 — signed release through the shared workflow
 
