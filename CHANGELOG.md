@@ -5,7 +5,10 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
-## Unreleased
+## 1.4.0 — 2026-12-21 — page reads through the authz broker's web adapter
+
+Minor: one new route, `POST /api/v1/web/read`, and one new dependency, bulletproof-authz-broker
+0.5.0 (#30). Existing routes and settings are unchanged.
 
 ### Added
 
