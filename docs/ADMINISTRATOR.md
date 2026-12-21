@@ -211,9 +211,8 @@ records down to their event name (`connect_tcp.started`) and, for a failure,
 the exception's type (a filter on each logger httpcore emits on, whatever
 their level), because they would otherwise hold whole response headers (a
 converter redirect's `Location` can repeat the page URL) and exception text
-that can quote what the converter sent. This covers the gateway's records only: the converter logs the
-URLs it fetches. The page
-is data: the gateway does not read instructions from it, and the envelope is
+that can quote what the converter sent. This covers the gateway's records
+only: the converter logs the URLs it fetches. The page is data: the gateway does not read instructions from it, and the envelope is
 there so the agent that receives it can tell the page apart from its own
 instructions. `tests/test_web_read.py` has a case for each refusal in the
 table, against the real adapter, a mock broker that signs like the broker
@@ -255,8 +254,10 @@ template that does not match its arguments, an argument whose `repr` raises) is 
 line naming the error and the template, and a record whose traceback cannot be formatted as
 one line naming the error. The log call does not raise, as with the standard library, with
 the same one exception: a `KeyboardInterrupt`, `SystemExit` or `GeneratorExit` raised while
-rendering the record propagates, so it is never swallowed. Records from other libraries (uvicorn, httpx) do not get this single-line filter; httpx's
-request lines get only the URL redaction described under [page reads](#page-reads-post-apiv1webread).
+rendering the record propagates, so it is never swallowed. Records from other libraries
+(uvicorn, httpx, httpcore) do not get this single-line filter; httpx's request lines and
+httpcore's trace get the filters described under
+[page reads](#page-reads-post-apiv1webread).
 
 ## Agent execution model
 

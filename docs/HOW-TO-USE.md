@@ -38,7 +38,7 @@ curl -s http://localhost:8100/health
   "timestamp": "2026-12-14T16:57:52.687410+00:00",
   "contract": "health/v1",
   "name": "a2a-gateway",
-  "version": "1.4.0",
+  "version": "1.4.1",
   "status": "ok",
   "checks": [
     {"name": "registry", "status": "ok", "detail": "3 agents"},
@@ -251,7 +251,7 @@ curl -s -X POST http://localhost:8100/mcp \
   "result": {
     "protocolVersion": "2024-11-05",
     "capabilities": { "tools": { "listChanged": false } },
-    "serverInfo": { "name": "a2a-gateway-mcp-bridge", "version": "1.4.0" }
+    "serverInfo": { "name": "a2a-gateway-mcp-bridge", "version": "1.4.1" }
   }
 }
 ```

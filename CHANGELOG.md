@@ -5,7 +5,12 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
-## Unreleased
+## 1.4.1 — 2026-12-21 — page-read security fixes
+
+Patch: two security fixes to `POST /api/v1/web/read` (#33), and its docs (README and
+docs/ADMINISTRATOR.md, including observe mode). No dependency or setting changes; other
+routes' API behaviour is unchanged (the httpx and httpcore log filters apply to every
+outbound request's log lines).
 
 ### Security
 
