@@ -11,15 +11,32 @@ bulletproof-authz-broker (pinned in requirements.in), which
    obligation;
 2. refuses, before anything leaves the process, a URL that is not http(s), carries
    credentials, uses a port outside the allowed list, or names or resolves to an address
-   that is not public;
+   that is not public (this route refuses a URL with credentials, one that is not http(s)
+   and one without a host before step 1, so such a URL never reaches the broker);
 3. fetches the page through bulletproof-markdown-for-agents (``GET /md?url=``) and refuses
    a page the converter blocked (``403`` with ``X-Injection-Blocked``), any other converter
    status, and content over the size limit;
 4. refuses content that is not inside one intact, nonced ``<untrusted-web-content>``
    envelope.
 
-Only then does the caller get the page, still framed. The broker records the decision
-and what the adapter saw (its observations); this route keeps no copy.
+Only then does the caller get the page: the envelope and what is inside it. The converter
+puts page-claimed ``title``/``description`` in YAML frontmatter OUTSIDE the envelope; that
+frontmatter is attacker-controlled text, so the route drops it and returns the envelope
+only (``flagged`` carries the one frontmatter key the adapter reads, ``untrusted: true``).
+
+The broker records the decision and what the adapter saw (its observations); this route
+keeps no copy. What it records of the URL is ``scheme://host[:port]/path``: the query
+string is replaced by ``?[redacted]`` and the fragment dropped (``recorded_url``), so a
+token in a query string does not reach the broker's ledger. The decision therefore covers
+the page at that path whatever its query. The converter still gets the whole URL (it has
+to fetch it), and httpx's ``HTTP Request:`` log lines show request URLs without their
+query strings (``_RedactRequestUrls``).
+
+Observe mode: the broker answers ``allow`` to every read by an agent class whose policy
+mode is ``observe`` (the broker's starter policy puts every agent there) and records what
+it would have decided; only identity, binding, freeze and forged-chain failures deny in
+that mode. Host grants (``web:<host>`` reach) refuse a read only for an agent class in
+``enforce`` mode. The address and envelope checks apply in both modes.
 
 Settings (environment, read on every request; the names follow the broker policy's
 ``web`` section):
@@ -43,16 +60,18 @@ that bound is refused with 503 ``busy`` rather than queued on a worker thread.
 
 from __future__ import annotations
 
+import logging
 import os
 import re
 import socket
 import threading
 from pathlib import Path
 from typing import Any, Callable, Optional
+from urllib.parse import urlsplit
 
 import httpx
 from aab.pep.client import UNAVAILABLE, UNVERIFIED, OutageJournal, PepClient
-from aab.pep.web import WebAdapter, WebDenied, WebIngestError
+from aab.pep.web import ENVELOPE_TAG, WebAdapter, WebDenied, WebIngestError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
@@ -68,8 +87,8 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
-# The adapter sends the broker at most 2048 characters of the URL as the resource id; a
-# longer URL would be fetched in full under a decision about a truncated one.
+# The adapter caps the resource id it sends the broker at 2048 characters; the route keeps
+# URLs within that so the recorded form (scheme, host and path) is never truncated.
 MAX_URL_CHARS = 2048
 MAX_CONCURRENT_READS = 8
 # The broker's own check of web.converter_url (aab.policy): http(s), no credentials.
@@ -89,6 +108,91 @@ _conv_owned: Optional[httpx.HTTPTransport] = None
 _slots = threading.BoundedSemaphore(MAX_CONCURRENT_READS)
 
 
+def recorded_url(url: str) -> str:
+    """What the broker is told about a page URL: ``scheme://host[:port]/path``.
+
+    The query string becomes ``?[redacted]`` and the fragment is dropped, so a token or
+    password in either never reaches the broker's decision ledger. ``precheck_url`` has
+    already refused a URL with credentials, one that is not http(s) and one without a host.
+    """
+    parts = urlsplit(url)
+    netloc = parts.netloc.rsplit("@", 1)[-1]  # precheck refused userinfo; never record it
+    return f"{parts.scheme}://{netloc}{parts.path}" + ("?[redacted]" if parts.query else "")
+
+
+def precheck_url(url: str) -> None:
+    """Refuse, before the broker is asked or anything is logged, a URL the adapter's own
+    check would refuse for its form: credentials, a scheme other than http(s), no host, or
+    control characters. The adapter repeats these checks (and the port and address checks)
+    after the decision."""
+    if any(ord(c) < 0x21 or ord(c) == 0x7F for c in url):
+        raise WebDenied("malformed URL")
+    try:
+        parts = urlsplit(url)
+        username, password, hostname = parts.username, parts.password, parts.hostname
+    except ValueError:
+        raise WebDenied("malformed URL") from None
+    if parts.scheme not in ("http", "https"):
+        raise WebDenied("only http and https URLs may be fetched")
+    if username is not None or password is not None or "@" in parts.netloc:
+        raise WebDenied("URLs with credentials are refused")
+    if not (hostname or "").rstrip("."):
+        raise WebDenied("URL has no host")
+
+
+class _Adapter(WebAdapter):
+    """The broker's web adapter, telling the broker ``recorded_url(url)`` instead of the URL."""
+
+    def _request(self, capability: str, verb: str, resource: str, *args: Any, **kwargs: Any) -> dict:
+        if capability == "web.read":
+            resource = recorded_url(resource)
+        return super()._request(capability, verb, resource, *args, **kwargs)
+
+
+def envelope_only(text: str, nonce: str) -> str:
+    """The converter's answer without its frontmatter: the envelope and its content.
+
+    Splits exactly where ``aab.pep.web.parse_envelope`` (which has already accepted
+    ``text``) does, and refuses anything that does not then start with the envelope.
+    """
+    rest = text
+    if rest.startswith("---\n"):
+        end = rest.find("\n---\n", 4)
+        if end < 0:
+            raise WebIngestError("unterminated frontmatter")
+        rest = rest[end + 5:].lstrip("\n")
+    if not rest.startswith(f'<{ENVELOPE_TAG} id="{nonce}">\n'):
+        raise WebIngestError("content is not inside the untrusted-web-content envelope")
+    return rest
+
+
+class _RedactRequestUrls(logging.Filter):
+    """httpx logs every request as ``HTTP Request: <method> <url> ...`` at INFO, and the
+    converter request's URL carries the page URL in its query string. This filter, on the
+    ``httpx`` logger, replaces each logged URL with its scheme, host, port and path (no
+    userinfo, no query string, no fragment)."""
+
+    marker = "a2a-gateway-redact-request-urls"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        args = record.args
+        if isinstance(args, tuple) and len(args) >= 2 and str(record.msg).startswith("HTTP Request:"):
+            try:
+                u = urlsplit(str(args[1]))
+                shown = f"{u.scheme}://{u.netloc.rsplit('@', 1)[-1]}{u.path}"
+                if u.query:
+                    shown += "?[redacted]"
+            except ValueError:
+                shown = "[unparsable URL]"
+            record.args = (args[0], shown) + tuple(args[2:])
+        return True
+
+
+_httpx_logger = logging.getLogger("httpx")
+if not any(getattr(f, "marker", None) == _RedactRequestUrls.marker for f in _httpx_logger.filters):
+    _httpx_logger.addFilter(_RedactRequestUrls())
+
+
 class WebReadRequest(BaseModel):
     url: str = Field(..., min_length=1, max_length=MAX_URL_CHARS, description="The http(s) page to read")
     caller_id: str = Field(..., min_length=1, max_length=MAX_CALLER_ID_CHARS, description="Identifier for the calling system")
@@ -97,10 +201,10 @@ class WebReadRequest(BaseModel):
 class WebReadResponse(BaseModel):
     content_id: str
     url: str
-    content: str = Field(..., description="The converter's markdown, inside its untrusted-web-content envelope")
+    content: str = Field(..., description="The converter's untrusted-web-content envelope and the markdown inside it; nothing outside the envelope")
     nonce: str
     flagged: bool = Field(..., description="The converter marked the page untrusted: true")
-    content_sha256: str
+    content_sha256: str = Field(..., description="SHA-256 of the converter's whole answer (frontmatter included), as the broker's web.read observation records it")
     decision_id: Optional[str]
 
 
@@ -215,7 +319,7 @@ def _read(url: str, principal: dict, chain: list, web: dict):
     try:
         pep = pep_client()
         try:
-            adapter = WebAdapter.from_policy(
+            adapter = _Adapter.from_policy(
                 pep,
                 lambda: principal,
                 web,
@@ -244,6 +348,11 @@ async def web_read(request: WebReadRequest, http_request: Request, api_key: str 
         raise HTTPException(status_code=exc.status, detail=exc.body) from None
 
     who = escape_controls(str(principal.get("agent_class")))[:128]
+    try:
+        precheck_url(request.url)
+    except WebDenied as exc:
+        logger.info("web read refused (address) for agent class %s: %s", who, exc.reason)
+        raise _refuse(403, "address", exc.reason) from None
     if not _slots.acquire(blocking=False):
         raise _refuse(503, "busy", f"{MAX_CONCURRENT_READS} page reads are already running; retry shortly")
     ran: list[bool] = []
@@ -285,11 +394,16 @@ async def web_read(request: WebReadRequest, http_request: Request, api_key: str 
         logger.warning("web read refused (broker_unavailable) for agent class %s: outage journal: %s", who, class_name(exc, []))
         raise _refuse(503, "broker_unavailable", "the outage journal could not be written") from None
 
+    try:
+        framed = envelope_only(content.data, content.nonce)
+    except WebIngestError as exc:
+        logger.info("web read refused (content) for agent class %s: %s", who, escape_controls(str(exc))[:200])
+        raise _refuse(502, "content", str(exc)) from None
     logger.info("web read allowed for agent class %s: %s (%s)", who, content.content_id, content.read_decision_id)
     return WebReadResponse(
         content_id=content.content_id,
         url=content.url,
-        content=content.data,
+        content=framed,
         nonce=content.nonce,
         flagged=content.flagged,
         content_sha256=content.content_sha256,

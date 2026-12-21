@@ -5,6 +5,33 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
+## Unreleased
+
+### Security
+
+- **Page reads return nothing from the page outside the envelope.** In 1.4.0,
+  `POST /api/v1/web/read` returned the converter's whole answer, whose YAML frontmatter (the
+  page's own `<title>` and meta description, text the page chose) sits before the
+  `<untrusted-web-content>` envelope, so page text reached the agent unframed. `content` is now
+  the envelope and its content only; `flagged` still carries `untrusted: true`.
+  `content_sha256` is unchanged (the converter's whole answer, as the broker records it).
+- **No URL credentials or query strings in the broker's ledger or the logs.** In 1.4.0 the
+  route sent the whole URL, `user:password@` and query string included, to the broker's
+  `/v1/decide` as the resource before the adapter refused a URL with credentials, and httpx's
+  `HTTP Request:` log line showed the converter request with the page URL in its query. The
+  route now refuses a URL with credentials, a scheme other than http(s), no host or control
+  characters before the broker is asked (`403` `address`, no `decision_id`; an `ftp://` URL
+  used to get a decision first); the broker is told `scheme://host[:port]/path` with the query
+  as `?[redacted]` and no fragment, so its decision covers the page at that path whatever its
+  query; and httpx's request log lines show URLs without userinfo, query or fragment.
+
+### Documentation
+
+- **Observe mode, stated plainly.** For an agent class in the broker's `observe` mode (the
+  starter policy's and `aab enroll`'s default) the broker allows every page read and records
+  what it would have decided; host grants refuse reads only in `enforce` mode (README,
+  docs/ADMINISTRATOR.md "Page reads").
+
 ## 1.4.0 — 2026-12-21 — page reads through the authz broker's web adapter
 
 Minor: one new route, `POST /api/v1/web/read`, and one new dependency, bulletproof-authz-broker

@@ -123,36 +123,61 @@ Request: `X-API-Key`, the caller's `X-AAB-Principal` (and `X-AAB-Delegation`
 when it acts for another agent), and the body `{"url": "...", "caller_id": "..."}`
 (rate-limited by `caller_id`, like invokes).
 
-1. The broker decides `web.read:get` on the URL with reach `web:<host>`, so the
+1. The route refuses, before the broker is asked or the URL is logged, a URL
+   that carries credentials (`user:password@`), is not http(s), has no host or
+   contains control characters (`403` `address`, no `decision_id`).
+2. The broker decides `web.read:get` on the URL with reach `web:<host>`, so the
    agent class needs that capability and the host in its grant (for example
    reach `web:docs.example.com` or `web:*.example.com`). Anything but a signed,
    verified allow for this exact request is refused; so is an allow that
-   carries an obligation.
-2. The adapter refuses, before any fetch, a URL that is not http(s), carries
+   carries an obligation. The broker is told the URL as
+   `scheme://host[:port]/path`: a query string becomes `?[redacted]` and a
+   fragment is dropped, so a token in a query string never reaches the
+   broker's decision ledger. The decision therefore covers the page at that
+   path whatever its query.
+3. The adapter refuses, before any fetch, a URL that is not http(s), carries
    credentials, uses a port outside `AAB_WEB_ALLOWED_PORTS`, or names or
    resolves to an address that is not public.
-3. It fetches the page through the converter's `GET /md?url=` and refuses a
+4. It fetches the page through the converter's `GET /md?url=` (the converter
+   gets the whole URL, query included: it has to fetch it) and refuses a
    page the converter blocked (`403` with `X-Injection-Blocked`), any other
    converter error, and an answer over `AAB_WEB_MAX_BYTES`.
-4. It refuses content that is not inside one intact, nonced
+5. It refuses content that is not inside one intact, nonced
    `<untrusted-web-content id="...">` envelope. Run the converter with
    `INJECTION_ENVELOPE=on` (its default) and `INJECTION_TRUSTED_HOSTS` empty,
    or every read is refused.
+6. The route returns the envelope and what is inside it, nothing else. The
+   converter puts the page's own `<title>` and meta description in YAML
+   frontmatter before the envelope; that is text the page chose, so the route
+   drops the frontmatter. `flagged` carries the one key of it the adapter
+   reads (`untrusted: true`).
+
+**Observe mode.** The broker answers `allow` to every read by an agent class
+whose policy mode is `observe`, and records what it would have decided
+(`would_be`). The broker's starter policy puts every agent in observe mode, and
+`aab enroll` enrolls new agents in it. So until an agent class is switched to
+`mode: enforce` in the broker's policy, its host grants (`web:<host>` reach)
+refuse nothing: any public page it asks for is read. What still refuses in
+observe mode: an identity that does not verify, is not bound to the agent class
+or belongs to no enrolled class; a frozen agent; a forged delegation chain; and
+this route's and the adapter's own checks (URL form, address, envelope), which
+do not depend on the broker's mode.
 
 Answers:
 
 | Status | `detail.refused` | When |
 |---|---|---|
-| `200` | — | The page, still framed: `content`, `nonce`, `flagged` (the converter marked it `untrusted: true`), `content_id`, `content_sha256`, `decision_id` |
+| `200` | — | The page, still framed: `content` (the envelope and its content, nothing outside it), `url`, `nonce`, `flagged` (the converter marked it `untrusted: true`), `content_id`, `content_sha256` (of the converter's whole answer, frontmatter included: the value the broker's `web.read` observation records), `decision_id` |
 | `403` | `policy` | The broker denied the read, or its decision failed verification |
 | `403` | `escalated` | The broker escalated the read to a human (`escalation_id`) |
-| `403` | `obligation` / `address` | Allowed, but the decision carries an obligation, or the address check refused the URL |
+| `403` | `address` | The URL carries credentials, is not http(s), has no host or contains control characters (refused before the broker is asked, no `decision_id`); or, after an allow, the address or port check refused it |
+| `403` | `obligation` | Allowed, but the decision carries an obligation |
 | `502` | `content` | The converter blocked the page, failed, sent too much, or sent content without an intact envelope |
 | `503` | `broker_unavailable` / `not_configured` | The broker did not answer (fail closed), or a setting is missing or invalid |
 | `503` | `busy` | 8 page reads are already running; retry shortly |
 | `400` / `401` | — | The principal or chain does not match the broker's decision contract, or is missing |
 | `401` / `403` | — | No `X-API-Key`, or a key that is not configured (checked first) |
-| `422` | — | The body is invalid, including a URL over 2048 characters (the adapter sends the broker at most 2048 characters of the URL, so a longer one is refused rather than fetched under a decision about part of it) |
+| `422` | — | The body is invalid, including a URL over 2048 characters (the adapter caps the resource it sends the broker at 2048 characters, so a longer URL is refused rather than fetched under a decision about part of it) |
 | `429` | — | The `caller_id` is over `RATE_LIMIT_RPM` |
 
 One broker client serves every page read of the process, so a broker outage
@@ -164,7 +189,10 @@ broker answers. At most 8 page reads run at once; a read over that bound is
 refused with `503` `busy`, not queued.
 
 While the broker answers, it records each decision and what the adapter saw (its
-`web.read`, `web.read.blocked` and `web.read.failed` observations). The page
+`web.read`, `web.read.blocked` and `web.read.failed` observations), with the
+URL in the redacted form above. The gateway's own log lines name the agent
+class and the refusal, never the URL, and httpx's `HTTP Request:` lines show
+request URLs without userinfo, query string or fragment. The page
 is data: the gateway does not read instructions from it, and the envelope is
 there so the agent that receives it can tell the page apart from its own
 instructions. `tests/test_web_read.py` has a case for each refusal in the
