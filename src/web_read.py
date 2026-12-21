@@ -207,12 +207,30 @@ class _RedactRequestUrls(logging.Filter):
 _httpx_logger = logging.getLogger("httpx")
 if not any(getattr(f, "marker", None) == _RedactRequestUrls.marker for f in _httpx_logger.filters):
     _httpx_logger.addFilter(_RedactRequestUrls())
-# httpcore's DEBUG trace logs whole response headers (a converter redirect's Location can
-# repeat the page URL). Its loggers inherit this level, so a process-wide DEBUG level does
-# not turn the trace on; an operator who wants it sets an httpcore logger's level himself.
-_httpcore_logger = logging.getLogger("httpcore")
-if _httpcore_logger.level == logging.NOTSET:
-    _httpcore_logger.setLevel(logging.INFO)
+
+
+class _DropResponseHeaderTrace(logging.Filter):
+    """httpcore's DEBUG trace logs whole response headers (``receive_response_headers.complete
+    return_value=(..., [(b'Location', ...)])``), and a converter redirect's Location can
+    repeat the page URL. This filter, on each logger httpcore emits on, drops those records
+    whatever level the operator sets; the rest of the trace (connections, timings) stays."""
+
+    marker = "a2a-gateway-drop-response-header-trace"
+
+    def filter(self, record: logging.LogRecord) -> bool:
+        try:
+            return not str(record.getMessage()).startswith("receive_response_headers")
+        except Exception:  # noqa: BLE001 - an unformattable trace record is dropped, never raised
+            return False
+
+
+#: Every logger httpcore 1.x emits its trace on (httpcore/_sync, httpcore/_async).
+HTTPCORE_LOGGERS = ("httpcore.connection", "httpcore.http11", "httpcore.http2", "httpcore.proxy",
+                    "httpcore.socks")
+for _name in HTTPCORE_LOGGERS:
+    _lg = logging.getLogger(_name)
+    if not any(getattr(f, "marker", None) == _DropResponseHeaderTrace.marker for f in _lg.filters):
+        _lg.addFilter(_DropResponseHeaderTrace())
 
 
 class WebReadRequest(BaseModel):

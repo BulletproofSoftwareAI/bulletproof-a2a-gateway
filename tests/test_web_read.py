@@ -616,17 +616,19 @@ def test_envelope_like_title_in_the_frontmatter_is_dropped_too(web, title):
     assert r.json()["content"] == framed("body")
 
 
-def test_no_log_line_holds_the_query_through_a_real_http_transport(web, monkeypatch, caplog):
+@pytest.mark.parametrize("debug_on", [None, "httpcore", "httpcore.http11"])
+def test_no_log_line_holds_the_query_through_a_real_http_transport(web, monkeypatch, caplog, debug_on):
     """The converter tests above use httpx.MockTransport, which bypasses httpcore. Here a real
     converter (a local HTTP server) answers a redirect whose Location repeats the page URL;
-    with every logger at DEBUG, no log line holds the query, and the read is refused (the
-    adapter follows no redirect)."""
+    with every logger at DEBUG (root, and explicitly httpcore or its protocol logger), no log
+    line holds the query, and the read is refused (the adapter follows no redirect)."""
     from src import web_read
 
     class Redirecting(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(302)
-            self.send_header("Location", "/md" + self.path[len("/md"):])
+            # The whole request target, query included: what a careless redirect repeats.
+            self.send_header("Location", self.path)
             self.send_header("Content-Length", "0")
             self.end_headers()
 
@@ -638,6 +640,8 @@ def test_no_log_line_holds_the_query_through_a_real_http_transport(web, monkeypa
     thread.start()
     try:
         caplog.set_level(logging.DEBUG)
+        if debug_on:
+            caplog.set_level(logging.DEBUG, logger=debug_on)
         pdp = PDP("allow")
         c = web(pdp, Converter(), AAB_WEB_CONVERTER_URL=f"http://127.0.0.1:{server.server_address[1]}")
         monkeypatch.setattr(web_read, "_converter_transport", None)
@@ -652,5 +656,7 @@ def test_no_log_line_holds_the_query_through_a_real_http_transport(web, monkeypa
     lines = _log_lines(caplog)
     assert any(line.startswith("HTTP Request: GET http://127.0.0.1:") and "/md?[redacted]" in line
                for line in lines), lines
+    # httpcore's trace was on (so this is not vacuous); only its header records are gone.
+    assert any(rec.name.startswith("httpcore.") for rec in caplog.records), lines
     for line in lines:
         assert "token" not in line, line
