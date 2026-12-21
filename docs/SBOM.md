@@ -56,7 +56,7 @@ Test-only dependencies live in [`requirements-dev.in`](../requirements-dev.in) (
 locked in [`requirements-dev.txt`](../requirements-dev.txt), and are not part of the runtime
 closure.
 
-## Full runtime closure (26 components)
+## Full runtime closure (27 components)
 
 Permissive licenses throughout — no copyleft/GPL.
 
@@ -69,14 +69,14 @@ Permissive licenses throughout — no copyleft/GPL.
 | Apache Software License OR MIT (`uvloop`) | 1 |
 | MPL-2.0 (`certifi`) | 1 |
 | PSF-2.0 (`typing_extensions`) | 1 |
-| Apache-2.0 (`opentelemetry-api`) | 1 |
+| Apache-2.0 (`opentelemetry-api`, `bulletproof-authz-broker`) | 2 |
 
 MPL-2.0 (`certifi`) is a file-level weak copyleft that does not affect the gateway's Apache-2.0
 licensing when used as an unmodified library dependency.
 
 ## Transitive dependencies
 
-The 20 transitive components pulled in by the six direct deps and the `uvicorn[standard]`
+The 20 transitive components pulled in by the seven direct deps and the `uvicorn[standard]`
 extra: `starlette`, `anyio`, `idna`, `typing_extensions`, `typing-inspection`,
 `annotated-types`, `annotated-doc`, `pydantic_core`, `httpcore`, `h11`, `certifi`, `click`,
 `uvloop`, `httptools`, `websockets`, `watchfiles`, `python-dotenv`, `opentelemetry-api`
