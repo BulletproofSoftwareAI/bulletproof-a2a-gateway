@@ -29,8 +29,8 @@ keeps no copy. What it records of the URL is ``scheme://host[:port]/path``: the 
 string is replaced by ``?[redacted]`` and the fragment dropped (``recorded_url``), so a
 token in a query string does not reach the broker's ledger. The decision therefore covers
 the page at that path whatever its query. The converter still gets the whole URL (it has
-to fetch it), and httpx's ``HTTP Request:`` log lines show request URLs without their
-query strings (``_RedactRequestUrls``).
+to fetch it, and its own logs record it), and httpx's ``HTTP Request:`` log lines in this
+process show request URLs without their query strings (``_RedactRequestUrls``).
 
 Observe mode: the broker answers ``allow`` to every read by an agent class whose policy
 mode is ``observe`` (the broker's starter policy puts every agent there) and records what
@@ -87,9 +87,11 @@ logger = get_logger(__name__)
 
 router = APIRouter()
 
-# The adapter caps the resource id it sends the broker at 2048 characters; the route keeps
-# URLs within that so the recorded form (scheme, host and path) is never truncated.
+# The broker takes a resource id of at most 2048 characters, and the adapter cuts it there;
+# 1.4.0 kept URLs within that so a URL was never fetched under a decision about part of it.
+# The route still does; recorded_url keeps its own result within it too.
 MAX_URL_CHARS = 2048
+_REDACTED = "?[redacted]"
 MAX_CONCURRENT_READS = 8
 # The broker's own check of web.converter_url (aab.policy): http(s), no credentials.
 _CONVERTER_URL = re.compile(r"^https?://[^\s/@]+(/[^\s]*)?\Z")
@@ -117,7 +119,10 @@ def recorded_url(url: str) -> str:
     """
     parts = urlsplit(url)
     netloc = parts.netloc.rsplit("@", 1)[-1]  # precheck refused userinfo; never record it
-    return f"{parts.scheme}://{netloc}{parts.path}" + ("?[redacted]" if parts.query else "")
+    marker = _REDACTED if parts.query else ""
+    # A query shorter than the marker can make the result longer than the URL: cut the path
+    # (never the marker) so the adapter's own cut at MAX_URL_CHARS changes nothing.
+    return f"{parts.scheme}://{netloc}{parts.path}"[: MAX_URL_CHARS - len(marker)] + marker
 
 
 def precheck_url(url: str) -> None:
@@ -130,6 +135,9 @@ def precheck_url(url: str) -> None:
     try:
         parts = urlsplit(url)
         username, password, hostname = parts.username, parts.password, parts.hostname
+        # A non-numeric port is refused here too: "https://user:secret/p" (no "@") would
+        # otherwise reach the broker with the password recorded as the port.
+        parts.port  # noqa: B018 - raises ValueError for a malformed port
     except ValueError:
         raise WebDenied("malformed URL") from None
     if parts.scheme not in ("http", "https"):
@@ -181,7 +189,7 @@ class _RedactRequestUrls(logging.Filter):
                 u = urlsplit(str(args[1]))
                 shown = f"{u.scheme}://{u.netloc.rsplit('@', 1)[-1]}{u.path}"
                 if u.query:
-                    shown += "?[redacted]"
+                    shown += _REDACTED
             except ValueError:
                 shown = "[unparsable URL]"
             record.args = (args[0], shown) + tuple(args[2:])

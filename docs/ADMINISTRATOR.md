@@ -124,8 +124,9 @@ when it acts for another agent), and the body `{"url": "...", "caller_id": "..."
 (rate-limited by `caller_id`, like invokes).
 
 1. The route refuses, before the broker is asked or the URL is logged, a URL
-   that carries credentials (`user:password@`), is not http(s), has no host or
-   contains control characters (`403` `address`, no `decision_id`).
+   that carries credentials (`user:password@`), is not http(s), has no host,
+   has a port that is not a number or contains control characters (`403`
+   `address`, no `decision_id`).
 2. The broker decides `web.read:get` on the URL with reach `web:<host>`, so the
    agent class needs that capability and the host in its grant (for example
    reach `web:docs.example.com` or `web:*.example.com`). Anything but a signed,
@@ -133,19 +134,24 @@ when it acts for another agent), and the body `{"url": "...", "caller_id": "..."
    carries an obligation. The broker is told the URL as
    `scheme://host[:port]/path`: a query string becomes `?[redacted]` and a
    fragment is dropped, so a token in a query string never reaches the
-   broker's decision ledger. The decision therefore covers the page at that
-   path whatever its query.
+   broker's decision ledger. The path is recorded as given, so do not put a
+   secret in it. The decision therefore covers the page at that path whatever
+   its query. A caller whose principal proof binds the request digest binds
+   this recorded form, not the URL it sent.
 3. The adapter refuses, before any fetch, a URL that is not http(s), carries
    credentials, uses a port outside `AAB_WEB_ALLOWED_PORTS`, or names or
    resolves to an address that is not public.
 4. It fetches the page through the converter's `GET /md?url=` (the converter
-   gets the whole URL, query included: it has to fetch it) and refuses a
+   gets the whole URL, query included: it has to fetch it, and its own logs,
+   such as its access and injection log lines, record it) and refuses a
    page the converter blocked (`403` with `X-Injection-Blocked`), any other
    converter error, and an answer over `AAB_WEB_MAX_BYTES`.
 5. It refuses content that is not inside one intact, nonced
    `<untrusted-web-content id="...">` envelope. Run the converter with
-   `INJECTION_ENVELOPE=on` (its default) and `INJECTION_TRUSTED_HOSTS` empty,
-   or every read is refused.
+   `INJECTION_ENVELOPE=on` (its default), or every read is refused. Its
+   `/md?url=` reads are path mode, which it always scans and never treats as
+   a trusted host; keep `INJECTION_TRUSTED_HOSTS` empty anyway, as its docs
+   advise.
 6. The route returns the envelope and what is inside it, nothing else. The
    converter puts the page's own `<title>` and meta description in YAML
    frontmatter before the envelope; that is text the page chose, so the route
@@ -157,7 +163,7 @@ whose policy mode is `observe`, and records what it would have decided
 (`would_be`). The broker's starter policy puts every agent in observe mode, and
 `aab enroll` enrolls new agents in it. So until an agent class is switched to
 `mode: enforce` in the broker's policy, its host grants (`web:<host>` reach)
-refuse nothing: any public page it asks for is read. What still refuses in
+refuse nothing: the broker allows a read of any host. What still refuses in
 observe mode: an identity that does not verify, is not bound to the agent class
 or belongs to no enrolled class; a frozen agent; a forged delegation chain; and
 this route's and the adapter's own checks (URL form, address, envelope), which
@@ -192,7 +198,10 @@ While the broker answers, it records each decision and what the adapter saw (its
 `web.read`, `web.read.blocked` and `web.read.failed` observations), with the
 URL in the redacted form above. The gateway's own log lines name the agent
 class and the refusal, never the URL, and httpx's `HTTP Request:` lines show
-request URLs without userinfo, query string or fragment. The page
+request URLs without userinfo, query string or fragment (a filter on the
+`httpx` logger, installed when `src/web_read.py` loads, which `src/main.py`
+always does). This covers the gateway's records only: the converter logs the
+URLs it fetches. The page
 is data: the gateway does not read instructions from it, and the envelope is
 there so the agent that receives it can tell the page apart from its own
 instructions. `tests/test_web_read.py` has a case for each refusal in the
@@ -235,7 +244,8 @@ template that does not match its arguments, an argument whose `repr` raises) is 
 line naming the error and the template, and a record whose traceback cannot be formatted as
 one line naming the error. The log call does not raise, as with the standard library, with
 the same one exception: a `KeyboardInterrupt`, `SystemExit` or `GeneratorExit` raised while
-rendering the record propagates, so it is never swallowed. Records from other libraries (uvicorn, httpx) are not filtered.
+rendering the record propagates, so it is never swallowed. Records from other libraries (uvicorn, httpx) do not get this single-line filter; httpx's
+request lines get only the URL redaction described under [page reads](#page-reads-post-apiv1webread).
 
 ## Agent execution model
 

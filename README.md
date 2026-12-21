@@ -34,7 +34,9 @@ about a particular CLI or agent framework is baked in.
   ([details](docs/ADMINISTRATOR.md#page-reads-post-apiv1webread)). Host grants
   bite only in the broker's **enforce** mode: for an agent class in **observe**
   mode (where the broker's starter policy and `aab enroll` put every agent) the
-  broker allows every read and records what it would have decided.
+  broker allows a read of any host and records what it would have decided
+  (identity, freeze and chain failures still deny, and the gateway's own URL,
+  address and envelope checks still apply).
 
 ## Run it
 
