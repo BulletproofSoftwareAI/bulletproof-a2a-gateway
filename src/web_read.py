@@ -11,8 +11,9 @@ bulletproof-authz-broker (pinned in requirements.in), which
    obligation;
 2. refuses, before anything leaves the process, a URL that is not http(s), carries
    credentials, uses a port outside the allowed list, or names or resolves to an address
-   that is not public (this route refuses a URL with credentials, one that is not http(s)
-   and one without a host before step 1, so such a URL never reaches the broker);
+   that is not public (this route refuses a URL with credentials, one that is not http(s),
+   one without a host and one with a port that is not 1-65535 before step 1, so such a URL
+   never reaches the broker);
 3. fetches the page through bulletproof-markdown-for-agents (``GET /md?url=``) and refuses
    a page the converter blocked (``403`` with ``X-Injection-Blocked``), any other converter
    status, and content over the size limit;
@@ -89,7 +90,7 @@ router = APIRouter()
 
 # The broker takes a resource id of at most 2048 characters, and the adapter cuts it there;
 # 1.4.0 kept URLs within that so a URL was never fetched under a decision about part of it.
-# The route still does; recorded_url keeps its own result within it too.
+# The route still does, and refuses a URL whose recorded form (recorded_url) is longer.
 MAX_URL_CHARS = 2048
 _REDACTED = "?[redacted]"
 MAX_CONCURRENT_READS = 8
@@ -120,16 +121,17 @@ def recorded_url(url: str) -> str:
     parts = urlsplit(url)
     netloc = parts.netloc.rsplit("@", 1)[-1]  # precheck refused userinfo; never record it
     marker = _REDACTED if parts.query else ""
-    # A query shorter than the marker can make the result longer than the URL: cut the path
-    # (never the marker) so the adapter's own cut at MAX_URL_CHARS changes nothing.
-    return f"{parts.scheme}://{netloc}{parts.path}"[: MAX_URL_CHARS - len(marker)] + marker
+    # A query shorter than the marker makes this longer than the URL; precheck_url refuses
+    # a URL whose recorded form is over MAX_URL_CHARS, so the adapter never cuts it.
+    return f"{parts.scheme}://{netloc}{parts.path}" + marker
 
 
 def precheck_url(url: str) -> None:
     """Refuse, before the broker is asked or anything is logged, a URL the adapter's own
-    check would refuse for its form: credentials, a scheme other than http(s), no host, or
-    control characters. The adapter repeats these checks (and the port and address checks)
-    after the decision."""
+    check would refuse for its form: credentials, a scheme other than http(s), no host, a
+    port that is not a number from 1 to 65535, or control characters. The adapter repeats
+    these checks (and the allowed-port and address checks) after the decision. Also refuse
+    (``ValueError``) a URL whose recorded form is longer than the broker takes."""
     if any(ord(c) < 0x21 or ord(c) == 0x7F for c in url):
         raise WebDenied("malformed URL")
     try:
@@ -137,15 +139,21 @@ def precheck_url(url: str) -> None:
         username, password, hostname = parts.username, parts.password, parts.hostname
         # A non-numeric port is refused here too: "https://user:secret/p" (no "@") would
         # otherwise reach the broker with the password recorded as the port.
-        parts.port  # noqa: B018 - raises ValueError for a malformed port
+        port = parts.port  # raises ValueError for a malformed or out-of-range port
     except ValueError:
         raise WebDenied("malformed URL") from None
+    if port == 0:
+        # The adapter reads port 0 as the scheme's default (``parts.port or 443``).
+        raise WebDenied("invalid port")
     if parts.scheme not in ("http", "https"):
         raise WebDenied("only http and https URLs may be fetched")
     if username is not None or password is not None or "@" in parts.netloc:
         raise WebDenied("URLs with credentials are refused")
     if not (hostname or "").rstrip("."):
         raise WebDenied("URL has no host")
+    if len(recorded_url(url)) > MAX_URL_CHARS:
+        # Cutting it would let two paths share one decision.
+        raise ValueError(f"the URL's recorded form (query as {_REDACTED}) is over {MAX_URL_CHARS} characters")
 
 
 class _Adapter(WebAdapter):
@@ -361,6 +369,8 @@ async def web_read(request: WebReadRequest, http_request: Request, api_key: str 
     except WebDenied as exc:
         logger.info("web read refused (address) for agent class %s: %s", who, exc.reason)
         raise _refuse(403, "address", exc.reason) from None
+    except ValueError as exc:
+        raise _refuse(422, "request", str(exc)) from None
     if not _slots.acquire(blocking=False):
         raise _refuse(503, "busy", f"{MAX_CONCURRENT_READS} page reads are already running; retry shortly")
     ran: list[bool] = []
