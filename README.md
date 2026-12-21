@@ -29,8 +29,14 @@ about a particular CLI or agent framework is baked in.
 - **MCP bridge** — every registered agent is also exposed as an MCP tool.
 - **Page reads** — `POST /api/v1/web/read` reads a web page for an agent through
   the authz broker's web adapter: the broker must grant the read, and the page
-  comes back only inside the converter's untrusted-content envelope
-  ([details](docs/ADMINISTRATOR.md#page-reads-post-apiv1webread)).
+  comes back only inside the converter's untrusted-content envelope, with
+  nothing from the page outside it
+  ([details](docs/ADMINISTRATOR.md#page-reads-post-apiv1webread)). Host grants
+  bite only in the broker's **enforce** mode: for an agent class in **observe**
+  mode (where the broker's starter policy and `aab enroll` put every agent) the
+  broker allows a read of any host and records what it would have decided
+  (identity, freeze and chain failures still deny, and the gateway's own URL,
+  address and envelope checks still apply).
 
 ## Run it
 
