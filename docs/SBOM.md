@@ -32,7 +32,7 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
 
 ## Direct dependencies
 
-From [`requirements.in`](../requirements.in) — six packages, at the versions locked in
+From [`requirements.in`](../requirements.in) — seven packages, at the versions locked in
 [`requirements.txt`](../requirements.txt):
 
 | Package | Resolved version | License | Purpose |
@@ -43,6 +43,7 @@ From [`requirements.in`](../requirements.in) — six packages, at the versions l
 | `httpx` | 0.28.1 | BSD-3-Clause | Async HTTP client used to POST audit events to the audit sink. |
 | `pyyaml` | 6.0.3 | MIT | Parses `registry/capabilities.yaml` into the agent registry. |
 | `cryptography` | 50.0.2 | Apache-2.0 OR BSD-3-Clause | Verifies the Ed25519 signature on each AAB decision (`src/authz.py`, since 1.2.17). |
+| `bulletproof-authz-broker` | 0.5.0 (commit `5ef4282d`, GitHub archive, hash-pinned) | Apache-2.0 | The broker's web adapter and PEP client (`aab.pep.web`, `aab.pep.client`) behind `POST /api/v1/web/read` (`src/web_read.py`). Its own dependencies are the six packages above, so it adds no other package. It is the one source (sdist) dependency: the Dockerfile builds it with `setuptools` from the hash-pinned `requirements-build.txt` and no build isolation, then removes `setuptools`, so the image carries no build backend. |
 
 `python-jose[cryptography]` was previously declared but never imported by any module. It was
 removed in 1.2.0, eliminating the `cryptography`/`cffi`/`ecdsa`/`rsa`/`pyasn1` sub-tree. 1.2.17

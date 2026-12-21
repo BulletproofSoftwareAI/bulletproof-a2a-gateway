@@ -32,6 +32,8 @@ from src import health_v1
 from src.audit import close_trail, emit_audit_event
 from src.auth import _load_api_keys, require_api_key, is_elevated_key
 from src import authz
+from src import web_read
+from src.web_read import router as web_read_router
 from src.invoker import InvocationResult, checked_result, invoke_agent  # noqa: F401 - tests build results from main
 from src.log_safety import get_logger
 from src.rate_limiter import rate_limiter
@@ -279,6 +281,7 @@ async def lifespan(app: FastAPI):
     logger.info("A2A Gateway starting — %d agents registered", len(list_agents()))
     yield
     logger.info("A2A Gateway shutting down")
+    web_read.close()
 
 
 # --- FastAPI application ---
@@ -301,6 +304,8 @@ app = FastAPI(
 
 # MCP bridge — exposes the agents as MCP tools at /mcp
 app.include_router(mcp_router)
+# Page reads through the authz broker's web adapter (src/web_read.py)
+app.include_router(web_read_router)
 
 
 @app.exception_handler(RequestValidationError)
@@ -340,6 +345,9 @@ async def health_check():
     elif authz._outage:
         checks.append(health_v1.check("authz_broker", "degraded",
                                       f"unreachable; {int(authz._outage.get('denied_count', 0))} invokes denied"))
+    elif (web_outage := web_read.broker_outage()) is not None:
+        checks.append(health_v1.check("authz_broker", "degraded",
+                                      f"unreachable; {int(web_outage.get('denied_count', 0))} page reads denied"))
     else:
         checks.append(health_v1.check("authz_broker", "ok", "no outage"))
     last = audit_module.SINK_STATUS["last"]

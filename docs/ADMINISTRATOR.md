@@ -106,7 +106,70 @@ control plane (`src/authz.py`):
   evaluated for invokes of that agent.
 
 `tests/test_authz.py` includes a routing test: every route must be classified
-as invoking or read-only, and no invoking route runs an agent on a deny.
+as invoking, brokered (the page-read route below) or read-only, and no invoking
+route runs an agent on a deny.
+
+## Page reads (`POST /api/v1/web/read`)
+
+An agent reads a web page through the gateway with the broker's web adapter,
+`aab.pep.web.WebAdapter` from bulletproof-authz-broker (a pinned dependency,
+`src/web_read.py`). The route needs `AAB_URL`, `AAB_NODE_ID`, `AAB_PEP_TOKEN`
+and `AAB_WEB_CONVERTER_URL`, the base URL of a
+[bulletproof-markdown-for-agents](https://github.com/BulletproofSoftwareAI/bulletproof-markdown-for-agents)
+converter. Without any of them it answers `503` and fetches nothing, whatever
+`AAB_REQUIRED` says.
+
+Request: `X-API-Key`, the caller's `X-AAB-Principal` (and `X-AAB-Delegation`
+when it acts for another agent), and the body `{"url": "...", "caller_id": "..."}`
+(rate-limited by `caller_id`, like invokes).
+
+1. The broker decides `web.read:get` on the URL with reach `web:<host>`, so the
+   agent class needs that capability and the host in its grant (for example
+   reach `web:docs.example.com` or `web:*.example.com`). Anything but a signed,
+   verified allow for this exact request is refused; so is an allow that
+   carries an obligation.
+2. The adapter refuses, before any fetch, a URL that is not http(s), carries
+   credentials, uses a port outside `AAB_WEB_ALLOWED_PORTS`, or names or
+   resolves to an address that is not public.
+3. It fetches the page through the converter's `GET /md?url=` and refuses a
+   page the converter blocked (`403` with `X-Injection-Blocked`), any other
+   converter error, and an answer over `AAB_WEB_MAX_BYTES`.
+4. It refuses content that is not inside one intact, nonced
+   `<untrusted-web-content id="...">` envelope. Run the converter with
+   `INJECTION_ENVELOPE=on` (its default) and `INJECTION_TRUSTED_HOSTS` empty,
+   or every read is refused.
+
+Answers:
+
+| Status | `detail.refused` | When |
+|---|---|---|
+| `200` | — | The page, still framed: `content`, `nonce`, `flagged` (the converter marked it `untrusted: true`), `content_id`, `content_sha256`, `decision_id` |
+| `403` | `policy` | The broker denied the read, or its decision failed verification |
+| `403` | `escalated` | The broker escalated the read to a human (`escalation_id`) |
+| `403` | `obligation` / `address` | Allowed, but the decision carries an obligation, or the address check refused the URL |
+| `502` | `content` | The converter blocked the page, failed, sent too much, or sent content without an intact envelope |
+| `503` | `broker_unavailable` / `not_configured` | The broker did not answer (fail closed), or a setting is missing or invalid |
+| `503` | `busy` | 8 page reads are already running; retry shortly |
+| `400` / `401` | — | The principal or chain does not match the broker's decision contract, or is missing |
+| `401` / `403` | — | No `X-API-Key`, or a key that is not configured (checked first) |
+| `422` | — | The body is invalid, including a URL over 2048 characters (the adapter sends the broker at most 2048 characters of the URL, so a longer one is refused rather than fetched under a decision about part of it) |
+| `429` | — | The `caller_id` is over `RATE_LIMIT_RPM` |
+
+One broker client serves every page read of the process, so a broker outage
+is journaled across requests (in memory, and appended to `AAB_OUTAGE_JOURNAL`
+when that is set), reported to the broker's `/v1/outages` once it answers
+again, and shown by `/health` (`authz_broker` `degraded`, "page reads
+denied"). As for invokes, the check stays `degraded` until the next decision the
+broker answers. At most 8 page reads run at once; a read over that bound is
+refused with `503` `busy`, not queued.
+
+While the broker answers, it records each decision and what the adapter saw (its
+`web.read`, `web.read.blocked` and `web.read.failed` observations). The page
+is data: the gateway does not read instructions from it, and the envelope is
+there so the agent that receives it can tell the page apart from its own
+instructions. `tests/test_web_read.py` has a case for each refusal in the
+table, against the real adapter, a mock broker that signs like the broker
+and a mock converter.
 
 ## Rate limiting
 

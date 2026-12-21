@@ -251,15 +251,25 @@ def test_no_route_invokes_an_agent_without_authorization(aab):
     c = make(MockPDP("deny"))
     from src.main import app
 
-    routes = {(m, r.path) for r in app.routes for m in getattr(r, "methods", set()) or set()}
+    def flat(routes):
+        # FastAPI 0.16x keeps an included router as one entry (original_router holds its
+        # routes); without this the MCP bridge and the page-read route were never seen.
+        for r in routes:
+            inner = getattr(r, "original_router", None)
+            yield from flat(inner.routes) if inner is not None else (r,)
+
+    routes = {(m, r.path) for r in flat(app.routes) for m in getattr(r, "methods", set()) or set()}
+    assert ("POST", "/mcp") in routes and ("POST", "/api/v1/web/read") in routes, routes
     invoking = {("POST", "/api/v1/agents/{agent_id}/invoke"), ("POST", "/mcp")}
+    # Gated by its own broker decision (web.read:get, tests/test_web_read.py); invokes no agent.
+    brokered = {("POST", "/api/v1/web/read")}
     read_only = {
         ("GET", "/health"),
         ("GET", "/api/v1/agents"),
         ("GET", "/api/v1/jobs/{job_id}"),
         ("GET", "/.well-known/agent.json"),
     }
-    unclassified = routes - invoking - read_only - {("HEAD", p) for _, p in read_only}
+    unclassified = routes - invoking - brokered - read_only - {("HEAD", p) for _, p in read_only}
     assert unclassified == set(), f"classify these routes: {unclassified}"
     for agent in ("test-standard", "test-elevated"):
         for key in (API_KEY, ELEVATED_KEY):

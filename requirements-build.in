@@ -1,0 +1,6 @@
+# Build-time only: the build backend of the one source dependency in requirements.txt,
+# bulletproof-authz-broker (its pyproject.toml asks for setuptools>=69). The Dockerfile installs
+# this hash-pinned set first and builds with --no-build-isolation, so the backend is
+# hash-checked too, then removes it with pip; the image carries neither. Regenerate with:
+#   uv pip compile requirements-build.in --universal --python-version 3.11 --generate-hashes -o requirements-build.txt
+setuptools>=69,<81

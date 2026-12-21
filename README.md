@@ -27,6 +27,10 @@ about a particular CLI or agent framework is baked in.
 - **Rate limiting** — per-caller requests/minute, set by `RATE_LIMIT_RPM`.
 - **Audit** — every invocation POSTs a JSON event to a sink of your choosing.
 - **MCP bridge** — every registered agent is also exposed as an MCP tool.
+- **Page reads** — `POST /api/v1/web/read` reads a web page for an agent through
+  the authz broker's web adapter: the broker must grant the read, and the page
+  comes back only inside the converter's untrusted-content envelope
+  ([details](docs/ADMINISTRATOR.md#page-reads-post-apiv1webread)).
 
 ## Run it
 
@@ -141,6 +145,10 @@ Env-driven — see [`.env.example`](.env.example):
 | `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | Where audit events are POSTed |
 | `A2A_AUDIT_EVENT_ROUTER_TOKEN` | *(empty)* | Bearer token for the audit sink; required by bulletproof-event-router |
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | Audit sink timeout |
+| `AAB_WEB_CONVERTER_URL` | *(unset)* | markdown-for-agents base URL for `POST /api/v1/web/read`; unset, the route answers 503 ([page reads](docs/ADMINISTRATOR.md#page-reads-post-apiv1webread)) |
+| `AAB_WEB_ALLOWED_PORTS` | `80,443` | Ports a page URL may use |
+| `AAB_WEB_MAX_BYTES` | `5000000` | Largest converter answer accepted |
+| `AAB_WEB_TIMEOUT_S` | `30` | Converter timeout (seconds) |
 
 Audit emission is best-effort: an unreachable sink logs a warning and never
 blocks an invocation. Any endpoint accepting a JSON body works —

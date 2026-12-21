@@ -48,6 +48,11 @@ def app_env(monkeypatch):
         for key, value in env.items():
             monkeypatch.setenv(key, value)
 
+        # The page-read route keeps one broker client (and its outage journal) per
+        # process; each test starts without one.
+        if "src.web_read" in sys.modules:
+            sys.modules["src.web_read"].close()
+
         for module in (
             "src.agents",
             "src.rate_limiter",
