@@ -207,6 +207,12 @@ class _RedactRequestUrls(logging.Filter):
 _httpx_logger = logging.getLogger("httpx")
 if not any(getattr(f, "marker", None) == _RedactRequestUrls.marker for f in _httpx_logger.filters):
     _httpx_logger.addFilter(_RedactRequestUrls())
+# httpcore's DEBUG trace logs whole response headers (a converter redirect's Location can
+# repeat the page URL). Its loggers inherit this level, so a process-wide DEBUG level does
+# not turn the trace on; an operator who wants it sets an httpcore logger's level himself.
+_httpcore_logger = logging.getLogger("httpcore")
+if _httpcore_logger.level == logging.NOTSET:
+    _httpcore_logger.setLevel(logging.INFO)
 
 
 class WebReadRequest(BaseModel):

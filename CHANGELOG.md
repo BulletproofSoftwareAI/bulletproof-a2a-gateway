@@ -26,7 +26,8 @@ report it.
   is recorded as sent), so its decision covers the page at that path whatever its query (a
   principal proof that binds the request digest binds that form), and a URL whose recorded form
   would be over 2048 characters is refused (`422` `request`) rather than cut. httpx's request
-  log lines show URLs without userinfo, query or fragment. The converter still gets the whole
+  log lines show URLs without userinfo, query or fragment, and the `httpcore` logger is set to
+  INFO (unless already set), so a process-wide DEBUG level does not log response headers. The converter still gets the whole
   URL and logs it in its own logs.
 
 ### Documentation

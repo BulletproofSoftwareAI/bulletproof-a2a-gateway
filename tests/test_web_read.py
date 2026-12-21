@@ -13,7 +13,9 @@ import base64
 import hashlib
 import json
 import logging
+import threading
 from datetime import datetime, timedelta, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
@@ -612,3 +614,43 @@ def test_envelope_like_title_in_the_frontmatter_is_dropped_too(web, title):
     r = read(web(PDP("allow"), Converter(answer)))
     assert r.status_code == 200, r.text
     assert r.json()["content"] == framed("body")
+
+
+def test_no_log_line_holds_the_query_through_a_real_http_transport(web, monkeypatch, caplog):
+    """The converter tests above use httpx.MockTransport, which bypasses httpcore. Here a real
+    converter (a local HTTP server) answers a redirect whose Location repeats the page URL;
+    with every logger at DEBUG, no log line holds the query, and the read is refused (the
+    adapter follows no redirect)."""
+    from src import web_read
+
+    class Redirecting(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(302)
+            self.send_header("Location", "/md" + self.path[len("/md"):])
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(("127.0.0.1", 0), Redirecting)
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    try:
+        caplog.set_level(logging.DEBUG)
+        pdp = PDP("allow")
+        c = web(pdp, Converter(), AAB_WEB_CONVERTER_URL=f"http://127.0.0.1:{server.server_address[1]}")
+        monkeypatch.setattr(web_read, "_converter_transport", None)
+        monkeypatch.setattr(web_read, "_conv_owned", None)
+        r = read(c, url=PAGE + "?token=x")
+        assert r.status_code == 502, r.text
+        assert r.json()["detail"]["reason"] == "converter answered HTTP 302"
+    finally:
+        server.shutdown()
+        server.server_close()
+        web_read.close()
+    lines = _log_lines(caplog)
+    assert any(line.startswith("HTTP Request: GET http://127.0.0.1:") and "/md?[redacted]" in line
+               for line in lines), lines
+    for line in lines:
+        assert "token" not in line, line
