@@ -11,7 +11,7 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
 
 > **The committed JSON describes 1.4.1.** Its root component is `bulletproof-a2a-gateway`
 > 1.4.1 and its 27 components are exactly the versions in the `requirements.txt` lock. It was
-> regenerated on 2026-12-21 with `cyclonedx-py` 7.3.1 (first generated for 1.2.0 on 2026-10-29):
+> last regenerated (for 1.4.0) on 2026-12-21 with `cyclonedx-py` 7.3.1 (first generated for 1.2.0 on 2026-10-29):
 > `pip install --require-hashes -r requirements.txt` into a fresh virtualenv, `pip` removed
 > (as in the Docker image), then `cyclonedx-py environment --pyproject <file> --mc-type
 > application --output-reproducible <venv>/bin/python`, where `<file>` is a minimal PEP 621

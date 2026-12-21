@@ -7,8 +7,10 @@ report it.
 
 ## 1.4.1 — 2026-12-21 — page-read security fixes
 
-Patch: two security fixes to `POST /api/v1/web/read` (#33), and its docs. No dependency or
-setting changes; other routes are unchanged.
+Patch: two security fixes to `POST /api/v1/web/read` (#33), and its docs (README and
+docs/ADMINISTRATOR.md, including observe mode). No dependency or setting changes; other
+routes' API behaviour is unchanged (the httpx and httpcore log filters apply to every
+outbound request's log lines).
 
 ### Security
 
