@@ -16,6 +16,7 @@ import logging
 import threading
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import urlencode
 
 import httpx
 import pytest
@@ -624,11 +625,14 @@ def test_no_log_line_holds_the_query_through_a_real_http_transport(web, monkeypa
     line holds the query, and the read is refused (the adapter follows no redirect)."""
     from src import web_read
 
+    # The converter request's whole target, query included: what a careless redirect repeats.
+    # A constant here (not the handler's self.path), so the test server echoes no input.
+    location = "/md?" + urlencode({"url": PAGE + "?token=x"})
+
     class Redirecting(BaseHTTPRequestHandler):
         def do_GET(self):
             self.send_response(302)
-            # The whole request target, query included: what a careless redirect repeats.
-            self.send_header("Location", self.path)
+            self.send_header("Location", location)
             self.send_header("Content-Length", "0")
             self.end_headers()
 
