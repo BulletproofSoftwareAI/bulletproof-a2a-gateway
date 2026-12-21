@@ -94,7 +94,8 @@ class PDP:
 class Converter:
     """markdown-for-agents' GET /md, with a canned answer; records every fetch."""
 
-    def __init__(self, text=None, status=200, headers=None):
+    def __init__(self, text=None, status=200, headers=None, down=False):
+        self.down = down
         self.text = framed("# Article\n\nThe page text.") if text is None else text
         self.status = status
         self.headers = headers or {}
@@ -103,6 +104,8 @@ class Converter:
     def __call__(self, request: httpx.Request) -> httpx.Response:
         assert request.url.path == "/md"
         self.fetched.append(request.url.params["url"])
+        if self.down:
+            raise httpx.ConnectError("refused")
         return httpx.Response(self.status, text=self.text, headers=self.headers)
 
 
@@ -214,7 +217,8 @@ def test_broker_unreachable_fails_closed(web):
     pdp.down = True
     r = read(web(pdp, conv))
     assert r.status_code == 503
-    assert r.json()["detail"]["refused"] == "broker_unavailable"
+    # An outage has no decision: the body carries no decision_id.
+    assert r.json()["detail"] == {"refused": "broker_unavailable", "reason": "broker unavailable"}
     assert conv.fetched == []
 
 
@@ -389,3 +393,64 @@ def test_rate_limit_applies(web):
     assert read(c).status_code == 200
     assert read(c).status_code == 429
     assert len(conv.fetched) == 1
+
+
+def test_unreachable_converter_is_refused(web):
+    conv = Converter(down=True)
+    r = read(web(PDP("allow"), conv))
+    assert r.status_code == 502
+    assert r.json()["detail"] == {"refused": "content", "reason": "converter unreachable"}
+
+
+def test_obligation_this_pep_cannot_fulfil_is_a_policy_refusal(web):
+    conv = Converter()
+    ob = [{"type": "something_else", "ref": "x"}]
+    r = read(web(PDP("allow", obligations=ob), conv))
+    assert r.status_code == 403
+    assert r.json()["detail"]["refused"] == "policy"
+    assert r.json()["detail"]["reason"] == "obligation cannot be fulfilled"
+    assert conv.fetched == []
+
+
+def test_allowed_ports_setting_reaches_the_address_check(web):
+    pdp, conv = PDP("allow"), Converter()
+    c = web(pdp, conv, AAB_WEB_ALLOWED_PORTS="8443")
+    assert read(c, url=f"https://{PAGE_HOST}:8443/").status_code == 200
+    r = read(c, url=PAGE)
+    assert r.status_code == 403 and r.json()["detail"]["refused"] == "address"
+    assert conv.fetched == [f"https://{PAGE_HOST}:8443/"]
+
+
+def test_reads_over_the_bound_are_refused_busy(web):
+    from src import web_read
+
+    pdp, conv = PDP("allow"), Converter()
+    c = web(pdp, conv)
+    taken = 0
+    while web_read._slots.acquire(blocking=False):
+        taken += 1
+    try:
+        assert taken == web_read.MAX_CONCURRENT_READS
+        r = read(c)
+        assert r.status_code == 503 and r.json()["detail"]["refused"] == "busy"
+        assert pdp.decides == [] and conv.fetched == []
+    finally:
+        for _ in range(taken):
+            web_read._slots.release()
+    assert read(c).status_code == 200
+    # Every slot came back after the reads (BoundedSemaphore: a double release raises).
+    got = 0
+    while web_read._slots.acquire(blocking=False):
+        got += 1
+    for _ in range(got):
+        web_read._slots.release()
+    assert got == web_read.MAX_CONCURRENT_READS
+
+
+def test_unwritable_outage_journal_is_an_outage_not_a_500(web, tmp_path):
+    pdp, conv = PDP("allow"), Converter()
+    pdp.down = True
+    r = read(web(pdp, conv, AAB_OUTAGE_JOURNAL=str(tmp_path / "missing" / "journal.jsonl")))
+    assert r.status_code == 503
+    assert r.json()["detail"]["refused"] == "broker_unavailable"
+    assert conv.fetched == []

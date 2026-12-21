@@ -15,4 +15,7 @@ cryptography>=50.0.2,<51.0
 # The authz broker's web adapter (src/web_read.py imports aab.pep.web). Pinned to the
 # commit of the broker's v0.5.0 release; the archive is hash-checked like every other pin.
 # Its own dependencies are the ranges above. Moving it is an explicit decision.
+# GitHub makes the archive on request; if its bytes ever change, the hash check fails the
+# install (it never installs other bytes): re-check the archive's tree against the commit,
+# then regenerate requirements.txt.
 bulletproof-authz-broker @ https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker/archive/5ef4282d9b118ed2c399ed0c71e6ff716aa9910b.tar.gz

@@ -149,6 +149,7 @@ Answers:
 | `403` | `obligation` / `address` | Allowed, but the decision carries an obligation, or the address check refused the URL |
 | `502` | `content` | The converter blocked the page, failed, sent too much, or sent content without an intact envelope |
 | `503` | `broker_unavailable` / `not_configured` | The broker did not answer (fail closed), or a setting is missing or invalid |
+| `503` | `busy` | 8 page reads are already running; retry shortly |
 | `400` / `401` | — | The principal or chain does not match the broker's decision contract, or is missing |
 | `401` / `403` | — | No `X-API-Key`, or a key that is not configured (checked first) |
 | `422` | — | The body is invalid, including a URL over 2048 characters (the adapter sends the broker at most 2048 characters of the URL, so a longer one is refused rather than fetched under a decision about part of it) |
@@ -158,13 +159,17 @@ One broker client serves every page read of the process, so a broker outage
 is journaled across requests (in memory, and appended to `AAB_OUTAGE_JOURNAL`
 when that is set), reported to the broker's `/v1/outages` once it answers
 again, and shown by `/health` (`authz_broker` `degraded`, "page reads
-denied"). At most 8 page reads run at once; further requests wait their turn.
+denied"). As for invokes, the check stays `degraded` until the next decision the
+broker answers. At most 8 page reads run at once; a read over that bound is
+refused with `503` `busy`, not queued.
 
 While the broker answers, it records each decision and what the adapter saw (its
 `web.read`, `web.read.blocked` and `web.read.failed` observations). The page
 is data: the gateway does not read instructions from it, and the envelope is
 there so the agent that receives it can tell the page apart from its own
-instructions. `tests/test_web_read.py` covers each row of the table.
+instructions. `tests/test_web_read.py` has a case for each refusal in the
+table, against the real adapter, a mock broker that signs like the broker
+and a mock converter.
 
 ## Rate limiting
 

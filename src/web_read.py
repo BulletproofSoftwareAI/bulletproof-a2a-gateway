@@ -37,17 +37,17 @@ read whatever ``AAB_REQUIRED`` says: there is no unauthorized mode.
 
 One broker client serves every read of the process (it is thread-safe), so an outage is
 journaled across requests, reported to the broker's ``/v1/outages`` once it answers again,
-and shown by ``/health``. At most ``MAX_CONCURRENT_READS`` reads run at once; the rest
-wait their turn without holding a worker thread.
+and shown by ``/health``. At most ``MAX_CONCURRENT_READS`` reads run at once; a read over
+that bound is refused with 503 ``busy`` rather than queued on a worker thread.
 """
 
 from __future__ import annotations
 
-import asyncio
 import os
 import re
 import socket
 import threading
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 import httpx
@@ -62,6 +62,7 @@ from . import rate_limiter as _rate_limiter
 from .adapters.mcp_bridge import MAX_CALLER_ID_CHARS
 from .auth import require_api_key
 from .log_safety import escape_controls, get_logger
+from .text_safety import class_name
 
 logger = get_logger(__name__)
 
@@ -81,10 +82,11 @@ _converter_transport: Optional[httpx.BaseTransport] = None
 _resolver: Optional[Callable[..., Any]] = None
 
 _lock = threading.Lock()
-# (settings key, PepClient, the transport this module owns or None)
+# (settings key, PepClient, the broker transport this module made or None)
 _client: Optional[tuple[tuple, PepClient, Optional[httpx.HTTPTransport]]] = None
-_slots: Optional[asyncio.Semaphore] = None
-_slots_loop: Optional[asyncio.AbstractEventLoop] = None
+_conv_owned: Optional[httpx.HTTPTransport] = None
+# Taken by the route before the read is handed to a worker thread, released by that thread.
+_slots = threading.BoundedSemaphore(MAX_CONCURRENT_READS)
 
 
 class WebReadRequest(BaseModel):
@@ -104,9 +106,10 @@ class WebReadResponse(BaseModel):
 
 def _refuse(status: int, refused: str, reason: str, decision: Any = None) -> HTTPException:
     body: dict[str, Any] = {"refused": refused, "reason": reason}
-    # A decision that failed verification carries no id worth repeating.
+    # A decision that failed verification carries no id worth repeating, and an outage none.
     if decision is not None and decision.reason != UNVERIFIED:
-        body["decision_id"] = decision.decision_id
+        if decision.decision_id:
+            body["decision_id"] = decision.decision_id
         if decision.escalation_id:
             body["escalation_id"] = decision.escalation_id
     return HTTPException(status_code=status, detail=body)
@@ -141,14 +144,13 @@ def _caller(headers) -> tuple[dict, list]:
     return principal, chain
 
 
-def _close(entry) -> None:
-    _, _, transport = entry
-    if transport is not None:
-        transport.close()
-
-
 def pep_client() -> PepClient:
-    """The process's broker client for the current settings (rebuilt when they change)."""
+    """The process's broker client for the current settings.
+
+    The launcher sets them once, so in a deployment this is built once. If they change
+    (tests do), a new client is built that keeps the old one's outage journal, and the old
+    client is left to in-flight reads rather than closed under them.
+    """
     global _client
     key = (
         os.environ.get("AAB_URL", "").strip(),
@@ -161,63 +163,70 @@ def pep_client() -> PepClient:
     with _lock:
         if _client is not None and _client[0] == key:
             return _client[1]
+        old = _client[1].journal if _client is not None else None
+        journal = old if old is not None and old.path == (Path(key[4]) if key[4] else None) else OutageJournal(key[4])
         owned = None
         try:
             owned = None if _pep_transport is not None else httpx.HTTPTransport()
-            pep = PepClient(key[0], key[1], key[2], timeout_s=float(key[3]), journal=OutageJournal(key[4]),
+            pep = PepClient(key[0], key[1], key[2], timeout_s=float(key[3]), journal=journal,
                             transport=_pep_transport or owned)
         except Exception:  # noqa: BLE001 - any bad setting is a refusal, never a 500
             if owned is not None:
                 owned.close()
             raise _refuse(503, "not_configured", "AAB_URL, AAB_NODE_ID (the broker's did:key) or AAB_TIMEOUT_S is not usable") from None
-        if _client is not None:
-            _close(_client)
         _client = (key, pep, owned)
         return pep
 
 
+def _converter() -> httpx.BaseTransport:
+    """One transport for every converter request (connection reuse, one TLS context)."""
+    global _conv_owned
+    if _converter_transport is not None:
+        return _converter_transport
+    with _lock:
+        if _conv_owned is None:
+            _conv_owned = httpx.HTTPTransport()
+        return _conv_owned
+
+
 def broker_outage() -> Optional[dict]:
-    """The open outage the page-read client has journaled, if any (for /health)."""
+    """A copy of the open outage the page-read client has journaled, if any (for /health)."""
     entry = _client
-    return entry[1].journal.open if entry is not None else None
+    if entry is None:
+        return None
+    current = entry[1].journal.open  # one read: recovered() may set it to None meanwhile
+    return dict(current) if current else None
 
 
 def close() -> None:
-    """Close the broker client (application shutdown)."""
-    global _client
+    """Close the transports this module made and forget the client (application shutdown)."""
+    global _client, _conv_owned
     with _lock:
-        if _client is not None:
-            _close(_client)
-            _client = None
+        if _client is not None and _client[2] is not None:
+            _client[2].close()
+        if _conv_owned is not None:
+            _conv_owned.close()
+        _client, _conv_owned = None, None
 
 
-def _read(url: str, principal: dict, chain: list, web: dict, pep: PepClient):
-    """Run the adapter (blocking: called in the thread pool)."""
-    owned = None if _converter_transport is not None else httpx.HTTPTransport()
+def _read(url: str, principal: dict, chain: list, web: dict):
+    """Run the adapter in a worker thread; the slot taken by the route is released here, so
+    the bound holds even when the caller goes away before the fetch ends."""
     try:
+        pep = pep_client()
         try:
             adapter = WebAdapter.from_policy(
                 pep,
                 lambda: principal,
                 web,
                 resolver=_resolver or socket.getaddrinfo,
-                transport=_converter_transport or owned,
+                transport=_converter(),
             )
         except Exception:  # noqa: BLE001
             raise _refuse(503, "not_configured", "AAB_WEB_CONVERTER_URL is not usable") from None
         return adapter.read(url, chain=chain)
     finally:
-        # The converter client's connections close with the transport this request made.
-        if owned is not None:
-            owned.close()
-
-
-def _slot() -> asyncio.Semaphore:
-    global _slots, _slots_loop
-    loop = asyncio.get_running_loop()
-    if _slots is None or _slots_loop is not loop:
-        _slots, _slots_loop = asyncio.Semaphore(MAX_CONCURRENT_READS), loop
-    return _slots
+        _slots.release()
 
 
 @router.post("/api/v1/web/read", response_model=WebReadResponse, tags=["Web"])
@@ -233,12 +242,22 @@ async def web_read(request: WebReadRequest, http_request: Request, api_key: str 
         principal, chain = _caller(http_request.headers)
     except authz.AuthzDenied as exc:
         raise HTTPException(status_code=exc.status, detail=exc.body) from None
-    pep = pep_client()
 
     who = escape_controls(str(principal.get("agent_class")))[:128]
+    if not _slots.acquire(blocking=False):
+        raise _refuse(503, "busy", f"{MAX_CONCURRENT_READS} page reads are already running; retry shortly")
+    ran: list[bool] = []
+
+    def job():
+        ran.append(True)
+        return _read(request.url, principal, chain, web)
+
     try:
-        async with _slot():
-            content = await run_in_threadpool(_read, request.url, principal, chain, web, pep)
+        try:
+            content = await run_in_threadpool(job)
+        finally:
+            if not ran:  # cancelled before a worker thread took it: _read never released
+                _slots.release()
     except ValidationError:
         # aab's DecideRequest refused the principal or the chain before any call.
         raise _refuse(400, "request", "X-AAB-Principal or X-AAB-Delegation does not match the broker's decision contract") from None
@@ -260,6 +279,11 @@ async def web_read(request: WebReadRequest, http_request: Request, api_key: str 
     except WebIngestError as exc:
         logger.info("web read refused (content) for agent class %s: %s", who, escape_controls(str(exc))[:200])
         raise _refuse(502, "content", str(exc)) from None
+    except OSError as exc:
+        # The outage journal file (AAB_OUTAGE_JOURNAL) could not be written: the broker
+        # call is in doubt, so the read is refused as an outage.
+        logger.warning("web read refused (broker_unavailable) for agent class %s: outage journal: %s", who, class_name(exc, []))
+        raise _refuse(503, "broker_unavailable", "the outage journal could not be written") from None
 
     logger.info("web read allowed for agent class %s: %s (%s)", who, content.content_id, content.read_decision_id)
     return WebReadResponse(

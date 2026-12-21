@@ -345,9 +345,9 @@ async def health_check():
     elif authz._outage:
         checks.append(health_v1.check("authz_broker", "degraded",
                                       f"unreachable; {int(authz._outage.get('denied_count', 0))} invokes denied"))
-    elif web_read.broker_outage():
+    elif (web_outage := web_read.broker_outage()) is not None:
         checks.append(health_v1.check("authz_broker", "degraded",
-                                      f"unreachable; {int(web_read.broker_outage().get('denied_count', 0))} page reads denied"))
+                                      f"unreachable; {int(web_outage.get('denied_count', 0))} page reads denied"))
     else:
         checks.append(health_v1.check("authz_broker", "ok", "no outage"))
     last = audit_module.SINK_STATUS["last"]
