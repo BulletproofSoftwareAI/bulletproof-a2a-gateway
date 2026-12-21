@@ -5,6 +5,34 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
+## Unreleased
+
+### Added
+
+- **`POST /api/v1/web/read`: page reads through the authz broker's web adapter**
+  (`src/web_read.py`). The route calls `aab.pep.web.WebAdapter.read` from
+  bulletproof-authz-broker: the broker decides `web.read:get` on the URL with reach
+  `web:<host>` for the calling agent (`X-AAB-Principal`, and `X-AAB-Delegation` when present),
+  the adapter refuses non-public addresses and ports outside `AAB_WEB_ALLOWED_PORTS`, fetches
+  through bulletproof-markdown-for-agents (`AAB_WEB_CONVERTER_URL`, `GET /md`) and refuses a
+  blocked page or content without an intact `<untrusted-web-content>` envelope. A deny,
+  escalation or unverifiable decision answers `403`, an unframed or blocked page `502`, an
+  unreachable broker `503`; nothing is fetched without an allow. The route answers `503` unless
+  `AAB_URL`, `AAB_NODE_ID`, `AAB_PEP_TOKEN` and `AAB_WEB_CONVERTER_URL` are set, whatever
+  `AAB_REQUIRED` says. New settings `AAB_WEB_CONVERTER_URL`, `AAB_WEB_ALLOWED_PORTS`,
+  `AAB_WEB_MAX_BYTES`, `AAB_WEB_TIMEOUT_S` (docs/ADMINISTRATOR.md, "Page reads");
+  `tests/test_web_read.py`.
+- **Dependency: `bulletproof-authz-broker` 0.5.0**, pinned to its release commit `5ef4282d` as
+  a hash-checked GitHub archive in `requirements.txt`. Its dependencies are the gateway's
+  own, so no other package changes.
+
+### Fixed
+
+- **The routing test now sees routes of included routers.** With FastAPI 0.16x an included
+  router is one entry in `app.routes`, so `test_no_route_invokes_an_agent_without_authorization`
+  never listed `POST /mcp`; it now walks into included routers and classifies the page-read
+  route as brokered.
+
 ## 1.3.0 — 2026-12-20 — `GET /health` speaks health/v1
 
 Minor: `GET /health` gains the health/v1 fields and a new `status` vocabulary (#26); every

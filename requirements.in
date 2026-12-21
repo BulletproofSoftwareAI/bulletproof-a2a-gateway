@@ -12,3 +12,7 @@ pyyaml>=6.0,<7.0
 # Ed25519 verification of AAB decisions (src/authz.py). Floor 50.0.2: HIGH
 # CVE-2026-69247 (fixed in 50.0.0), CVE-2026-69249 (49.0.0), GHSA-537c-gmf6-5ccf (48.0.1).
 cryptography>=50.0.2,<51.0
+# The authz broker's web adapter (src/web_read.py imports aab.pep.web). Pinned to the
+# commit of the broker's v0.5.0 release; the archive is hash-checked like every other pin.
+# Its own dependencies are the ranges above. Moving it is an explicit decision.
+bulletproof-authz-broker @ https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker/archive/5ef4282d9b118ed2c399ed0c71e6ff716aa9910b.tar.gz

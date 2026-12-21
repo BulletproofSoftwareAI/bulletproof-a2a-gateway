@@ -32,6 +32,7 @@ from src import health_v1
 from src.audit import close_trail, emit_audit_event
 from src.auth import _load_api_keys, require_api_key, is_elevated_key
 from src import authz
+from src.web_read import router as web_read_router
 from src.invoker import InvocationResult, checked_result, invoke_agent  # noqa: F401 - tests build results from main
 from src.log_safety import get_logger
 from src.rate_limiter import rate_limiter
@@ -301,6 +302,8 @@ app = FastAPI(
 
 # MCP bridge — exposes the agents as MCP tools at /mcp
 app.include_router(mcp_router)
+# Page reads through the authz broker's web adapter (src/web_read.py)
+app.include_router(web_read_router)
 
 
 @app.exception_handler(RequestValidationError)
