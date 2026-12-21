@@ -204,12 +204,14 @@ host, content id, hash, size and `flagged`), or `web.read.blocked` /
 `web.read.failed` (the stage, a reason or a status), none of which holds the
 URL. The gateway's own log lines name the agent class and the refusal, never
 the URL, and httpx's INFO `HTTP Request:` lines show request URLs without
-userinfo, query string or fragment (a filter on the `httpx` logger, installed
-when `src/web_read.py` loads, which `src/main.py` always does). The same
-module drops httpcore's DEBUG `receive_response_headers` trace records (a
-filter on each logger httpcore emits on, whatever their level), because they
-hold whole response headers and a converter redirect's `Location` can repeat
-the page URL. This covers the gateway's records only: the converter logs the
+userinfo, query string or fragment, and without the server's reason phrase
+(a filter on the `httpx` logger, installed when `src/web_read.py` loads, which
+`src/main.py` always does). The same module cuts httpcore's DEBUG trace
+records down to their event name (`connect_tcp.started`) and, for a failure,
+the exception's type (a filter on each logger httpcore emits on, whatever
+their level), because they would otherwise hold whole response headers (a
+converter redirect's `Location` can repeat the page URL) and exception text
+that can quote what the converter sent. This covers the gateway's records only: the converter logs the
 URLs it fetches. The page
 is data: the gateway does not read instructions from it, and the envelope is
 there so the agent that receives it can tell the page apart from its own

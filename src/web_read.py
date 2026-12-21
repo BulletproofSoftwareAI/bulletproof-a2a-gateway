@@ -186,7 +186,8 @@ class _RedactRequestUrls(logging.Filter):
     """httpx logs every request as ``HTTP Request: <method> <url> ...`` at INFO, and the
     converter request's URL carries the page URL in its query string. This filter, on the
     ``httpx`` logger, replaces each logged URL with its scheme, host, port and path (no
-    userinfo, no query string, no fragment)."""
+    userinfo, no query string, no fragment), and drops the response's reason phrase (text the
+    server chose, which could repeat the request target)."""
 
     marker = "a2a-gateway-redact-request-urls"
 
@@ -200,7 +201,11 @@ class _RedactRequestUrls(logging.Filter):
                     shown += _REDACTED
             except ValueError:
                 shown = "[unparsable URL]"
-            record.args = (args[0], shown) + tuple(args[2:])
+            # httpx's arguments: method, URL, HTTP version, status code, reason phrase.
+            if len(args) == 5:
+                record.msg, record.args = 'HTTP Request: %s %s "%s %s"', (args[0], shown, args[2], args[3])
+            else:
+                record.args = (args[0], shown) + tuple(args[2:4]) + ("",) * len(args[4:])
         return True
 
 
@@ -209,19 +214,33 @@ if not any(getattr(f, "marker", None) == _RedactRequestUrls.marker for f in _htt
     _httpx_logger.addFilter(_RedactRequestUrls())
 
 
-class _DropResponseHeaderTrace(logging.Filter):
-    """httpcore's DEBUG trace logs whole response headers (``receive_response_headers.complete
-    return_value=(..., [(b'Location', ...)])``), and a converter redirect's Location can
-    repeat the page URL. This filter, on each logger httpcore emits on, drops those records
-    whatever level the operator sets; the rest of the trace (connections, timings) stays."""
+_TRACE_EVENT = re.compile(r"[a-z0-9_]+\.(started|complete|failed)\Z")
+_TRACE_EXCEPTION = re.compile(r"exception=([A-Za-z_][A-Za-z0-9_.]*)")
 
-    marker = "a2a-gateway-drop-response-header-trace"
+
+class _TraceEventOnly(logging.Filter):
+    """httpcore's DEBUG trace logs ``<event> <name>=<repr>``: whole response headers
+    (``receive_response_headers.complete return_value=(..., [(b'Location', ...)])``, and a
+    converter redirect's Location can repeat the page URL), and on failure the exception,
+    whose text can quote the bytes received. This filter, on each logger httpcore emits on,
+    whatever level the operator sets, keeps only the event name (``connect_tcp.started``)
+    and, for a failure, the exception's type; anything else is dropped."""
+
+    marker = "a2a-gateway-trace-event-only"
 
     def filter(self, record: logging.LogRecord) -> bool:
         try:
-            return not str(record.getMessage()).startswith("receive_response_headers")
+            text = str(record.getMessage())
         except Exception:  # noqa: BLE001 - an unformattable trace record is dropped, never raised
             return False
+        event = text.split(" ", 1)[0]
+        if not _TRACE_EVENT.match(event):
+            return False
+        if event.endswith(".failed"):
+            m = _TRACE_EXCEPTION.search(text)
+            event += f" exception={m.group(1) if m else 'unknown'}"
+        record.msg, record.args = event, None
+        return True
 
 
 #: Every logger httpcore 1.x emits its trace on (httpcore/_sync, httpcore/_async).
@@ -229,8 +248,8 @@ HTTPCORE_LOGGERS = ("httpcore.connection", "httpcore.http11", "httpcore.http2", 
                     "httpcore.socks")
 for _name in HTTPCORE_LOGGERS:
     _lg = logging.getLogger(_name)
-    if not any(getattr(f, "marker", None) == _DropResponseHeaderTrace.marker for f in _lg.filters):
-        _lg.addFilter(_DropResponseHeaderTrace())
+    if not any(getattr(f, "marker", None) == _TraceEventOnly.marker for f in _lg.filters):
+        _lg.addFilter(_TraceEventOnly())
 
 
 class WebReadRequest(BaseModel):

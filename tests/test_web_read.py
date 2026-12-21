@@ -550,7 +550,7 @@ def test_query_string_is_redacted_from_everything_recorded(web, caplog):
     assert len(pdp.bodies) == 2
     lines = _log_lines(caplog)
     # httpx logged both requests, without their query strings (so these lines were captured).
-    assert "HTTP Request: GET http://converter.test/md?[redacted] \"HTTP/1.1 200 OK\"" in lines, lines
+    assert "HTTP Request: GET http://converter.test/md?[redacted] \"HTTP/1.1 200\"" in lines, lines
     assert any(line.startswith("HTTP Request: POST http://aab.test/v1/decide ") for line in lines), lines
     for recorded in pdp.bodies + lines:
         for secret in ("token=x", "token%3Dx", "frag", "id=7", "id%3D7"):
@@ -563,7 +563,7 @@ def test_request_url_filter_handles_an_unparsable_url():
     rec = logging.LogRecord("httpx", logging.INFO, __file__, 1, 'HTTP Request: %s %s "%s %d %s"',
                             ("GET", "http://[bad/md?url=x", "HTTP/1.1", 200, "OK"), None)
     assert _RedactRequestUrls().filter(rec) is True
-    assert rec.getMessage() == 'HTTP Request: GET [unparsable URL] "HTTP/1.1 200 OK"'
+    assert rec.getMessage() == 'HTTP Request: GET [unparsable URL] "HTTP/1.1 200"'
 
 
 def test_envelope_only_refuses_what_does_not_start_with_the_envelope():
@@ -656,7 +656,28 @@ def test_no_log_line_holds_the_query_through_a_real_http_transport(web, monkeypa
     lines = _log_lines(caplog)
     assert any(line.startswith("HTTP Request: GET http://127.0.0.1:") and "/md?[redacted]" in line
                for line in lines), lines
-    # httpcore's trace was on (so this is not vacuous); only its header records are gone.
-    assert any(rec.name.startswith("httpcore.") for rec in caplog.records), lines
+    # httpcore's trace was on (so this is not vacuous), cut to event names.
+    trace = [rec.getMessage() for rec in caplog.records if rec.name.startswith("httpcore.")]
+    assert "receive_response_headers.complete" in trace, trace
     for line in lines:
         assert "token" not in line, line
+
+
+def test_httpx_reason_phrase_and_httpcore_failures_are_not_logged():
+    from src.web_read import _RedactRequestUrls, _TraceEventOnly
+
+    rec = logging.LogRecord("httpx", logging.INFO, __file__, 1, 'HTTP Request: %s %s "%s %d %s"',
+                            ("GET", "http://c.test/md?url=x", "HTTP/1.1", 302, "Found /md?url=token"), None)
+    assert _RedactRequestUrls().filter(rec) is True
+    assert rec.getMessage() == 'HTTP Request: GET http://c.test/md?[redacted] "HTTP/1.1 302"'
+    f = _TraceEventOnly()
+    failed = logging.LogRecord("httpcore.http11", logging.DEBUG, __file__, 1,
+                               "receive_response_body.failed exception=RemoteProtocolError('bad chunk: token=x')",
+                               None, None)
+    assert f.filter(failed) is True
+    assert failed.getMessage() == "receive_response_body.failed exception=RemoteProtocolError"
+    done = logging.LogRecord("httpcore.connection", logging.DEBUG, __file__, 1,
+                             "connect_tcp.started host='c.test' port=80", None, None)
+    assert f.filter(done) is True and done.getMessage() == "connect_tcp.started"
+    other = logging.LogRecord("httpcore.http11", logging.DEBUG, __file__, 1, "token=x free text", None, None)
+    assert f.filter(other) is False
