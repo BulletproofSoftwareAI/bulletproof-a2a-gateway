@@ -44,13 +44,20 @@ def _b64(value) -> str:
 class PDP:
     """Answers /v1/decide with a decision signed like the broker's; records every call."""
 
-    def __init__(self, verdict="allow", obligations=None, tamper=False):
+    def __init__(self, verdict="allow", obligations=None, tamper=False, other_request=False, status=200):
         self.verdict = verdict
         self.obligations = obligations or []
         self.tamper = tamper
+        self.other_request = other_request
+        self.status = status
+        self.outages: list[dict] = []
         self.down = False
         self.decides: list[dict] = []
         self.observations: list[dict] = []
+
+    @staticmethod
+    def _other(req):
+        return req.model_copy(update={"resource": req.resource.model_copy(update={"id": "https://elsewhere.example.com/"})})
 
     def __call__(self, request: httpx.Request) -> httpx.Response:
         if self.down:
@@ -61,7 +68,11 @@ class PDP:
             self.observations.append(body)
             return httpx.Response(200, json={"recorded": "obs"})
         if request.url.path == "/v1/outages":
+            self.outages.append(body)
             return httpx.Response(200, json={"recorded": "out"})
+        if self.status != 200:
+            self.decides.append(body)
+            return httpx.Response(self.status, json={"detail": "nope"})
         assert request.url.path == "/v1/decide"
         self.decides.append(body)
         req = DecideRequest.model_validate(body)
@@ -71,7 +82,8 @@ class PDP:
             "reason": {"allow": "within grant", "deny": "reach not granted", "escalate": "escalated for human approval"}[self.verdict],
             "obligations": self.obligations,
             "escalation_id": "esc_1" if self.verdict == "escalate" else None,
-            "request_digest": digest(request_digest_body(req)),
+            # other_request: a genuine signature over a decision for a different URL.
+            "request_digest": digest(request_digest_body(self._other(req) if self.other_request else req)),
             "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=60)).isoformat(),
             "node_id": NODE.did,
         }
@@ -303,3 +315,77 @@ def test_principal_outside_the_contract_is_refused_before_any_call(web):
     assert r.status_code == 400
     assert r.json()["detail"]["refused"] == "request"
     assert pdp.decides == [] and conv.fetched == []
+
+
+# --- the exact-request binding, broker errors, outages, limits --------------------------
+
+
+def test_signed_decision_for_a_different_request_is_refused(web):
+    conv = Converter()
+    r = read(web(PDP("allow", other_request=True), conv))
+    assert r.status_code == 403
+    assert r.json()["detail"] == {"refused": "policy", "reason": "decision failed verification"}
+    assert conv.fetched == []
+
+
+@pytest.mark.parametrize("status, code, refused", [(500, 503, "broker_unavailable"), (401, 503, "broker_unavailable"),
+                                                   (429, 503, "broker_unavailable"), (422, 403, "policy")])
+def test_broker_error_statuses_refuse(web, status, code, refused):
+    conv = Converter()
+    r = read(web(PDP("allow", status=status), conv))
+    assert r.status_code == code, r.text
+    assert r.json()["detail"]["refused"] == refused
+    assert conv.fetched == []
+
+
+def test_outage_shows_in_health_and_is_reported_on_recovery(web):
+    pdp, conv = PDP("allow"), Converter()
+    c = web(pdp, conv)
+    pdp.down = True
+    assert read(c).status_code == 503
+    assert read(c).status_code == 503
+    check = {x["name"]: x for x in c.get("/health").json()["checks"]}["authz_broker"]
+    assert (check["status"], check["detail"]) == ("degraded", "unreachable; 2 page reads denied"), check
+    pdp.down = False
+    assert read(c).status_code == 200
+    assert [o["denied_count"] for o in pdp.outages] == [2]
+    check = {x["name"]: x for x in c.get("/health").json()["checks"]}["authz_broker"]
+    assert check["status"] == "ok", check
+
+
+def test_one_broker_client_serves_every_read(web):
+    from src import web_read
+
+    c = web(PDP("allow"), Converter())
+    assert read(c).status_code == 200
+    first = web_read.pep_client()
+    assert read(c).status_code == 200
+    assert web_read.pep_client() is first
+
+
+def test_invalid_delegation_header_is_refused_before_any_call(web):
+    pdp, conv = PDP("allow"), Converter()
+    c = web(pdp, conv)
+    assert read(c, chain={"decision_id": "not-a-list"}).status_code == 400
+    r = c.post("/api/v1/web/read", json={"url": PAGE, "caller_id": "t"},
+               headers={"X-API-Key": API_KEY, "X-AAB-Principal": _b64(PRINCIPAL), "X-AAB-Delegation": "%%%"})
+    assert r.status_code == 400
+    assert pdp.decides == [] and conv.fetched == []
+
+
+def test_url_longer_than_the_decided_resource_is_refused(web):
+    pdp, conv = PDP("allow"), Converter()
+    c = web(pdp, conv)
+    at_limit = PAGE + "?q=" + "a" * (2048 - len(PAGE) - 3)
+    assert len(at_limit) == 2048 and read(c, url=at_limit).status_code == 200
+    r = read(c, url=at_limit + "a")
+    assert r.status_code == 422
+    assert len(pdp.decides) == 1 and len(conv.fetched) == 1
+
+
+def test_rate_limit_applies(web):
+    conv = Converter()
+    c = web(PDP("allow"), conv, RATE_LIMIT_RPM="1")
+    assert read(c).status_code == 200
+    assert read(c).status_code == 429
+    assert len(conv.fetched) == 1

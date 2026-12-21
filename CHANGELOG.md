@@ -21,10 +21,16 @@ report it.
   `AAB_URL`, `AAB_NODE_ID`, `AAB_PEP_TOKEN` and `AAB_WEB_CONVERTER_URL` are set, whatever
   `AAB_REQUIRED` says. New settings `AAB_WEB_CONVERTER_URL`, `AAB_WEB_ALLOWED_PORTS`,
   `AAB_WEB_MAX_BYTES`, `AAB_WEB_TIMEOUT_S` (docs/ADMINISTRATOR.md, "Page reads");
-  `tests/test_web_read.py`.
+  `tests/test_web_read.py`. URLs are limited to 2048 characters (what the adapter sends the
+  broker), at most 8 reads run at once, and one broker client serves every read, so an outage
+  is journaled across requests, reported to the broker on recovery and shown by `/health`
+  (`authz_broker` `degraded`, "page reads denied").
 - **Dependency: `bulletproof-authz-broker` 0.5.0**, pinned to its release commit `5ef4282d` as
   a hash-checked GitHub archive in `requirements.txt`. Its dependencies are the gateway's
-  own, so no other package changes.
+  own, so no other package changes. The app imports it at start, so the gateway no longer
+  starts without it. It is a source dependency: the Dockerfile builds it with `setuptools`
+  from the new hash-pinned `requirements-build.txt` and no build isolation, then removes
+  `setuptools` with `pip`, so the image carries no build backend.
 
 ### Fixed
 

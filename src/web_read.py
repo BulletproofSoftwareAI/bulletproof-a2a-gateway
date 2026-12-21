@@ -31,36 +31,46 @@ Settings (environment, read on every request; the names follow the broker policy
 ``AAB_WEB_TIMEOUT_S``      converter timeout in seconds (default ``30``).
 
 The broker connection is the invoke path's: ``AAB_URL``, ``AAB_NODE_ID``,
-``AAB_PEP_TOKEN`` and ``AAB_TIMEOUT_S``. Without ``AAB_URL`` the route refuses every
+``AAB_PEP_TOKEN`` and ``AAB_TIMEOUT_S``, plus ``AAB_OUTAGE_JOURNAL`` (optional file the
+adapter's client appends outage records to). Without ``AAB_URL`` the route refuses every
 read whatever ``AAB_REQUIRED`` says: there is no unauthorized mode.
+
+One broker client serves every read of the process (it is thread-safe), so an outage is
+journaled across requests, reported to the broker's ``/v1/outages`` once it answers again,
+and shown by ``/health``. At most ``MAX_CONCURRENT_READS`` reads run at once; the rest
+wait their turn without holding a worker thread.
 """
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import socket
+import threading
 from typing import Any, Callable, Optional
 
 import httpx
-from aab.crypto import CryptoError
-from aab.pep.client import UNAVAILABLE, PepClient
+from aab.pep.client import UNAVAILABLE, UNVERIFIED, OutageJournal, PepClient
 from aab.pep.web import WebAdapter, WebDenied, WebIngestError
 from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 
 from . import authz
+from . import rate_limiter as _rate_limiter
 from .adapters.mcp_bridge import MAX_CALLER_ID_CHARS
 from .auth import require_api_key
 from .log_safety import escape_controls, get_logger
-from . import rate_limiter as _rate_limiter
 
 logger = get_logger(__name__)
 
 router = APIRouter()
 
-MAX_URL_CHARS = 4096
+# The adapter sends the broker at most 2048 characters of the URL as the resource id; a
+# longer URL would be fetched in full under a decision about a truncated one.
+MAX_URL_CHARS = 2048
+MAX_CONCURRENT_READS = 8
 # The broker's own check of web.converter_url (aab.policy): http(s), no credentials.
 _CONVERTER_URL = re.compile(r"^https?://[^\s/@]+(/[^\s]*)?\Z")
 
@@ -69,6 +79,12 @@ _CONVERTER_URL = re.compile(r"^https?://[^\s/@]+(/[^\s]*)?\Z")
 _pep_transport: Optional[httpx.BaseTransport] = None
 _converter_transport: Optional[httpx.BaseTransport] = None
 _resolver: Optional[Callable[..., Any]] = None
+
+_lock = threading.Lock()
+# (settings key, PepClient, the transport this module owns or None)
+_client: Optional[tuple[tuple, PepClient, Optional[httpx.HTTPTransport]]] = None
+_slots: Optional[asyncio.Semaphore] = None
+_slots_loop: Optional[asyncio.AbstractEventLoop] = None
 
 
 class WebReadRequest(BaseModel):
@@ -88,7 +104,8 @@ class WebReadResponse(BaseModel):
 
 def _refuse(status: int, refused: str, reason: str, decision: Any = None) -> HTTPException:
     body: dict[str, Any] = {"refused": refused, "reason": reason}
-    if decision is not None:
+    # A decision that failed verification carries no id worth repeating.
+    if decision is not None and decision.reason != UNVERIFIED:
         body["decision_id"] = decision.decision_id
         if decision.escalation_id:
             body["escalation_id"] = decision.escalation_id
@@ -124,35 +141,83 @@ def _caller(headers) -> tuple[dict, list]:
     return principal, chain
 
 
-def _read(url: str, principal: dict, chain: list, web: dict):
+def _close(entry) -> None:
+    _, _, transport = entry
+    if transport is not None:
+        transport.close()
+
+
+def pep_client() -> PepClient:
+    """The process's broker client for the current settings (rebuilt when they change)."""
+    global _client
+    key = (
+        os.environ.get("AAB_URL", "").strip(),
+        os.environ.get("AAB_PEP_TOKEN", "").strip(),
+        os.environ.get("AAB_NODE_ID", "").strip(),
+        os.environ.get("AAB_TIMEOUT_S", "0.5"),
+        os.environ.get("AAB_OUTAGE_JOURNAL") or None,
+        id(_pep_transport),
+    )
+    with _lock:
+        if _client is not None and _client[0] == key:
+            return _client[1]
+        owned = None
+        try:
+            owned = None if _pep_transport is not None else httpx.HTTPTransport()
+            pep = PepClient(key[0], key[1], key[2], timeout_s=float(key[3]), journal=OutageJournal(key[4]),
+                            transport=_pep_transport or owned)
+        except Exception:  # noqa: BLE001 - any bad setting is a refusal, never a 500
+            if owned is not None:
+                owned.close()
+            raise _refuse(503, "not_configured", "AAB_URL, AAB_NODE_ID (the broker's did:key) or AAB_TIMEOUT_S is not usable") from None
+        if _client is not None:
+            _close(_client)
+        _client = (key, pep, owned)
+        return pep
+
+
+def broker_outage() -> Optional[dict]:
+    """The open outage the page-read client has journaled, if any (for /health)."""
+    entry = _client
+    return entry[1].journal.open if entry is not None else None
+
+
+def close() -> None:
+    """Close the broker client (application shutdown)."""
+    global _client
+    with _lock:
+        if _client is not None:
+            _close(_client)
+            _client = None
+
+
+def _read(url: str, principal: dict, chain: list, web: dict, pep: PepClient):
     """Run the adapter (blocking: called in the thread pool)."""
+    owned = None if _converter_transport is not None else httpx.HTTPTransport()
     try:
-        timeout = float(os.environ.get("AAB_TIMEOUT_S", "0.5"))
-        pep = PepClient(
-            os.environ["AAB_URL"].strip(),
-            os.environ["AAB_PEP_TOKEN"].strip(),
-            os.environ["AAB_NODE_ID"].strip(),
-            timeout_s=timeout,
-            transport=_pep_transport,
-        )
-    except (CryptoError, ValueError):
-        raise _refuse(503, "not_configured", "AAB_NODE_ID must be the broker's did:key and AAB_TIMEOUT_S a number") from None
-    adapter = None
-    try:
-        adapter = WebAdapter.from_policy(
-            pep,
-            lambda: principal,
-            web,
-            resolver=_resolver or socket.getaddrinfo,
-            transport=_converter_transport,
-        )
+        try:
+            adapter = WebAdapter.from_policy(
+                pep,
+                lambda: principal,
+                web,
+                resolver=_resolver or socket.getaddrinfo,
+                transport=_converter_transport or owned,
+            )
+        except Exception:  # noqa: BLE001
+            raise _refuse(503, "not_configured", "AAB_WEB_CONVERTER_URL is not usable") from None
         return adapter.read(url, chain=chain)
     finally:
-        # Neither class has a close(); their httpx clients are closed here so a request
-        # leaves no connection behind.
-        if adapter is not None:
-            adapter._http.close()
-        pep._http.close()
+        # The converter client's connections close with the transport this request made.
+        if owned is not None:
+            owned.close()
+
+
+def _slot() -> asyncio.Semaphore:
+    global _slots, _slots_loop
+    loop = asyncio.get_running_loop()
+    if _slots is None or _slots_loop is not loop:
+        _slots, _slots_loop = asyncio.Semaphore(MAX_CONCURRENT_READS), loop
+    return _slots
 
 
 @router.post("/api/v1/web/read", response_model=WebReadResponse, tags=["Web"])
@@ -168,10 +233,12 @@ async def web_read(request: WebReadRequest, http_request: Request, api_key: str 
         principal, chain = _caller(http_request.headers)
     except authz.AuthzDenied as exc:
         raise HTTPException(status_code=exc.status, detail=exc.body) from None
+    pep = pep_client()
 
     who = escape_controls(str(principal.get("agent_class")))[:128]
     try:
-        content = await run_in_threadpool(_read, request.url, principal, chain, web)
+        async with _slot():
+            content = await run_in_threadpool(_read, request.url, principal, chain, web, pep)
     except ValidationError:
         # aab's DecideRequest refused the principal or the chain before any call.
         raise _refuse(400, "request", "X-AAB-Principal or X-AAB-Delegation does not match the broker's decision contract") from None

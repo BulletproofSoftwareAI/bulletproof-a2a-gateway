@@ -34,6 +34,7 @@ on:
       - .gitleaksignore
       - Dockerfile
       - requirements.txt
+      - requirements-build.txt
 
 permissions:
   contents: read

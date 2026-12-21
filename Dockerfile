@@ -15,9 +15,14 @@ RUN apt-get update \
 # setuptools or wheel (3.11-slim did, with vendored HIGHs of their own).
 # No curl: the HEALTHCHECK below uses the Python standard library instead, so
 # the image carries no HTTP client binary (and none of curl's CVEs).
-COPY requirements.txt .
-RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements.txt \
-    && python -m pip uninstall --yes --root-user-action=ignore pip
+# bulletproof-authz-broker is the one source (sdist) dependency: its build backend comes
+# from the hash-pinned requirements-build.txt and the build runs without isolation, so pip
+# never fetches an unpinned setuptools; setuptools is removed again with pip.
+COPY requirements.txt requirements-build.txt ./
+RUN pip install --no-cache-dir --root-user-action=ignore --require-hashes -r requirements-build.txt \
+    && pip install --no-cache-dir --root-user-action=ignore --require-hashes --no-build-isolation -r requirements.txt \
+    && python -m pip uninstall --yes --root-user-action=ignore setuptools pip \
+    && rm requirements-build.txt
 
 COPY src/ src/
 COPY registry/ registry/
