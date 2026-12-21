@@ -9,9 +9,9 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
   [`requirements.in`](../requirements.in) and locked, with hashes, in
   [`requirements.txt`](../requirements.txt).
 
-> **The committed JSON describes 1.3.0.** Its root component is `bulletproof-a2a-gateway`
-> 1.3.0 and its 26 components are exactly the versions in the `requirements.txt` lock. It was
-> regenerated on 2026-12-20 with `cyclonedx-py` 7.3.1 (first generated for 1.2.0 on 2026-10-29):
+> **The committed JSON describes 1.4.0.** Its root component is `bulletproof-a2a-gateway`
+> 1.4.0 and its 27 components are exactly the versions in the `requirements.txt` lock. It was
+> regenerated on 2026-12-21 with `cyclonedx-py` 7.3.1 (first generated for 1.2.0 on 2026-10-29):
 > `pip install --require-hashes -r requirements.txt` into a fresh virtualenv, `pip` removed
 > (as in the Docker image), then `cyclonedx-py environment --pyproject <file> --mc-type
 > application --output-reproducible <venv>/bin/python`, where `<file>` is a minimal PEP 621
@@ -22,7 +22,9 @@ A machine-readable CycloneDX 1.6 SBOM is committed alongside this document:
 > `cffi` and `pycparser`; those three components and the root version are the only differences
 > from the 1.2.16 JSON. 1.2.18 changes no dependency; the root version is the only difference
 > from the 1.2.17 JSON. 1.3.0 changes no dependency; the root version is the only difference
-> from the 1.2.18 JSON.
+> from the 1.2.18 JSON. 1.4.0 adds `bulletproof-authz-broker` 0.5.0 (`src/web_read.py`); that
+> component, the root version and the dependency edges to it are the only differences from
+> the 1.3.0 JSON.
 
 > **Reproducibility.** Since 1.2.0, `requirements.txt` is a hash-pinned lock compiled from
 > `requirements.in` (`uv pip compile … --generate-hashes`; the exact command is in the file's
@@ -54,7 +56,7 @@ Test-only dependencies live in [`requirements-dev.in`](../requirements-dev.in) (
 locked in [`requirements-dev.txt`](../requirements-dev.txt), and are not part of the runtime
 closure.
 
-## Full runtime closure (26 components)
+## Full runtime closure (27 components)
 
 Permissive licenses throughout — no copyleft/GPL.
 
@@ -67,14 +69,14 @@ Permissive licenses throughout — no copyleft/GPL.
 | Apache Software License OR MIT (`uvloop`) | 1 |
 | MPL-2.0 (`certifi`) | 1 |
 | PSF-2.0 (`typing_extensions`) | 1 |
-| Apache-2.0 (`opentelemetry-api`) | 1 |
+| Apache-2.0 (`opentelemetry-api`, `bulletproof-authz-broker`) | 2 |
 
 MPL-2.0 (`certifi`) is a file-level weak copyleft that does not affect the gateway's Apache-2.0
 licensing when used as an unmodified library dependency.
 
 ## Transitive dependencies
 
-The 20 transitive components pulled in by the six direct deps and the `uvicorn[standard]`
+The 20 transitive components pulled in by the seven direct deps and the `uvicorn[standard]`
 extra: `starlette`, `anyio`, `idna`, `typing_extensions`, `typing-inspection`,
 `annotated-types`, `annotated-doc`, `pydantic_core`, `httpcore`, `h11`, `certifi`, `click`,
 `uvloop`, `httptools`, `websockets`, `watchfiles`, `python-dotenv`, `opentelemetry-api`
