@@ -24,6 +24,10 @@ about a particular CLI or agent framework is baked in.
 - **Authenticated invocation** — callers present an `X-API-Key`; write-capable
   agents can be gated further behind `ELEVATED_API_KEYS`, so elevated trust
   comes from the key itself and not from anything the caller can assert.
+- **Authorization** — with `AAB_URL` set, every invoke needs a signed allow from
+  [bulletproof-authz-broker](https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker)
+  and is refused when the broker does not answer
+  ([details](docs/ADMINISTRATOR.md#authorization-aab)). Off without it.
 - **Rate limiting** — per-caller requests/minute, set by `RATE_LIMIT_RPM`.
 - **Audit** — every invocation POSTs a JSON event to a sink of your choosing.
 - **MCP bridge** — every registered agent is also exposed as an MCP tool.
@@ -151,6 +155,10 @@ Env-driven — see [`.env.example`](.env.example):
 | `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | Where audit events are POSTed |
 | `A2A_AUDIT_EVENT_ROUTER_TOKEN` | *(empty)* | Bearer token for the audit sink; required by bulletproof-event-router |
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | Audit sink timeout |
+| `AAB_URL` | *(unset)* | bulletproof-authz-broker base URL; set, every invoke is authorized by the broker ([authorization](docs/ADMINISTRATOR.md#authorization-aab)) |
+| `AAB_NODE_ID` | *(unset)* | The broker's node id (`did:key`), whose signature the gateway trusts. Needed with `AAB_URL`. |
+| `AAB_PEP_TOKEN` | *(unset)* | The gateway's token for the broker (role `pep`). Needed with `AAB_URL`. |
+| `AAB_REQUIRED` | *(unset)* | `1` refuses every invoke while `AAB_URL` is unset |
 | `AAB_WEB_CONVERTER_URL` | *(unset)* | markdown-for-agents base URL for `POST /api/v1/web/read`; unset, the route answers 503 ([page reads](docs/ADMINISTRATOR.md#page-reads-post-apiv1webread)) |
 | `AAB_WEB_ALLOWED_PORTS` | `80,443` | Ports a page URL may use |
 | `AAB_WEB_MAX_BYTES` | `5000000` | Largest converter answer accepted |
@@ -185,16 +193,16 @@ registry entry). Update steps for a host install are in
 
 [bulletproofsoftware](https://github.com/BulletproofSoftwareAI/bulletproofsoftware) runs
 the Bulletproof tools as one Docker Compose stack.
-[Bulletproof suite v1.0.0](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.0),
-released 2026-11-28, records:
+[Bulletproof suite v1.0.7](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.7)
+records:
 
-- **Pinned release.** `components.lock` pins this repo at tag `v1.2.15`, commit
-  `d61014a6d4f68fe5256da330be51f950ff72dd60`, for the `python-services` image.
-  `v1.2.16` is not in that release.
+- **Pinned release.** `components.lock` pins this repo at tag `v1.4.1`, commit
+  `58fa32d2333ae75027e5acd10fe280e4863b378b`, for the `python-services` image.
 - **How it is built there.** `build/components/a2a-gateway.sh` installs `src/` under
-  `/opt/bp/a2a-gateway` in a venv filled from a hash-pinned requirements file. It changes
-  one of v1.2.15's pins, in `build/components/a2a-gateway.overrides`: `opentelemetry-api`
-  1.45.2 in place of 1.45.1 (GHSA-mf5v-w3w3-f6cg). It installs the stack's own agent
+  `/opt/bp/a2a-gateway` in a venv filled from a hash-pinned requirements file. It leaves
+  one of v1.4.1's pins out of that venv, in `build/components/a2a-gateway.overrides`:
+  `bulletproof-authz-broker`, whose `aab` package it copies from the stack's own broker
+  source at the same commit. It installs the stack's own agent
   registry in place of [`registry/capabilities.yaml`](registry/capabilities.yaml). That
   registry lists no agent, so discovery, the agent card and the MCP bridge answer with an
   empty list.
@@ -202,11 +210,14 @@ released 2026-11-28, records:
   default, from the `python-services` image. The gateway listens on `127.0.0.1:8100` inside
   it and is reached only through that container's relay on port 8180, by the front door
   and the home app. It keeps no state on disk, and it sends its audit events to the
-  stack's event-router.
+  stack's event-router. Every invoke needs a decision from the stack's authz-broker
+  (`AAB_REQUIRED=1`), and page reads go through the stack's markdown-for-agents
+  container.
 - **API access there.** The front door relays only the routes that check `X-API-Key`
   themselves (`/api/a2a-gateway/api/v1/agents`, `.../agents/*/invoke`, `.../jobs/*` and
   `/api/a2a-gateway/mcp`), once setup is complete and only when the request has an
-  `X-API-Key` header (401 otherwise). The gateway checks the key's value.
+  `X-API-Key` header (401 otherwise). The gateway checks the key's value. The page-read
+  route is not relayed.
 
 ## Security
 

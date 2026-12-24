@@ -26,6 +26,18 @@ starts uvicorn (see [`deploy/README.md`](../deploy/README.md)).
 | `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | `src/audit.py` | Where audit events are POSTed. |
 | `A2A_AUDIT_EVENT_ROUTER_TOKEN` | *(empty)* | `src/audit.py` | Sent to the sink as `Authorization: Bearer`. Required by bulletproof-event-router, which rejects unauthenticated events (401). Never logged or passed to agents. |
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | `src/audit.py` | Audit HTTP timeout (seconds). Best-effort; failures never block invokes. |
+| `AAB_URL` | *(unset)* | `src/authz.py`, `src/web_read.py` | bulletproof-authz-broker base URL. Set, every invoke is authorized by the broker ([Authorization](#authorization-aab)). |
+| `AAB_NODE_ID` | *(unset)* | `src/authz.py`, `src/web_read.py` | The broker's node id (`did:key`), whose signature the gateway trusts. Needed with `AAB_URL`. |
+| `AAB_PEP_TOKEN` | *(unset)* | `src/authz.py`, `src/web_read.py` | The gateway's token for the broker (role `pep`). Needed with `AAB_URL`. Never passed to agents. |
+| `AAB_TIMEOUT_S` | `1.0` for invokes, `0.5` for page reads | `src/authz.py`, `src/web_read.py` | Broker timeout (seconds). Set, it applies to both. |
+| `AAB_A2A_CLASSIFICATION` | `internal` | `src/authz.py` | Resource classification for invokes of agents with no `classification` in the registry. |
+| `AAB_A2A_REACH` | `internal` | `src/authz.py` | The reach the broker evaluates for invokes. |
+| `AAB_REQUIRED` | *(unset)* | `src/authz.py` | `1` refuses every invoke while `AAB_URL` is unset. |
+| `AAB_OUTAGE_JOURNAL` | *(unset)* | `src/web_read.py` | File that broker outages seen by page reads are appended to. Unset: in memory only. |
+| `AAB_WEB_CONVERTER_URL` | *(unset)* | `src/web_read.py` | bulletproof-markdown-for-agents base URL for [page reads](#page-reads-post-apiv1webread). Unset, the route answers `503`. |
+| `AAB_WEB_ALLOWED_PORTS` | `80,443` | `src/web_read.py` | Ports a page URL may use. |
+| `AAB_WEB_MAX_BYTES` | `5000000` | `src/web_read.py` | Largest converter answer accepted. |
+| `AAB_WEB_TIMEOUT_S` | `30` | `src/web_read.py` | Converter timeout (seconds). |
 
 ### Generating API keys
 
@@ -144,8 +156,9 @@ when it acts for another agent), and the body `{"url": "...", "caller_id": "..."
    credentials, uses a port outside `AAB_WEB_ALLOWED_PORTS`, or names or
    resolves to an address that is not public.
 4. It fetches the page through the converter's `GET /md?url=` (the converter
-   gets the whole URL, query included: it has to fetch it, and its own logs,
-   such as its access and injection log lines, record it) and refuses a
+   gets the whole URL, query included: it has to fetch it; since its 1.2.1
+   its own logs show the URL without the query string, before that in full)
+   and refuses a
    page the converter blocked (`403` with `X-Injection-Blocked`), any other
    converter error, and an answer over `AAB_WEB_MAX_BYTES`.
 5. It refuses content that is not inside one intact, nonced
@@ -212,7 +225,8 @@ the exception's type (a filter on each logger httpcore emits on, whatever
 their level), because they would otherwise hold whole response headers (a
 converter redirect's `Location` can repeat the page URL) and exception text
 that can quote what the converter sent. This covers the gateway's records
-only: the converter logs the URLs it fetches. The page is data: the gateway does not read instructions from it, and the envelope is
+only: the converter logs the URLs it fetches (since its 1.2.1 with the query as
+`?[redacted]`). The page is data: the gateway does not read instructions from it, and the envelope is
 there so the agent that receives it can tell the page apart from its own
 instructions. `tests/test_web_read.py` has a case for each refusal in the
 table, against the real adapter, a mock broker that signs like the broker
@@ -244,7 +258,7 @@ Application logs go to stderr at INFO (`logging.basicConfig` in `src/main.py`). 
 executor exception is logged here with a reference id; the caller sees only that id, never the
 exception text, so search the log for the id a caller reports. Every logger in `src/`
 (`src.main`, `src.adapters.mcp_bridge`, `src.invoker`, `src.audit`, `src.agents`,
-`src.rate_limiter`) renders every record as one line: a traceback is folded into
+`src.authz`, `src.rate_limiter`, `src.web_read`) renders every record as one line: a traceback is folded into
 the message with `\n` between its lines, and CR, LF, tab and every other non-printable
 character (NEL, U+2028, VT, FF, ANSI escapes, lone surrogates) is escaped, so exception text,
 an agent's stderr or the audit sink's response body cannot forge a log entry
