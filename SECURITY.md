@@ -72,7 +72,7 @@ than expecting the trust tier to supply one.
 
 The keys that define the tiers are not handed to the agents they govern. The
 subprocess executor removes `API_KEYS`, `ELEVATED_API_KEYS`,
-`A2A_AUDIT_EVENT_ROUTER_TOKEN` and `A2A_GATEWAY_ENV_FILE` from every agent
+`A2A_AUDIT_EVENT_ROUTER_TOKEN`, `A2A_GATEWAY_ENV_FILE` and `AAB_PEP_TOKEN` from every agent
 process's environment (`GATEWAY_SECRET_ENV` in `src/invoker.py`); everything
 else is inherited. Without this, a standard-key caller could ask a standard
 agent to print its environment and read the elevated keys from the result.

@@ -57,6 +57,8 @@ uvicorn[standard]>=0.30,<1.0
 pydantic>=2.7,<3.0
 httpx>=0.27,<1.0
 pyyaml>=6.0,<7.0
+cryptography>=50.0.2,<51.0
+bulletproof-authz-broker @ https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker/archive/5ef4282d9b118ed2c399ed0c71e6ff716aa9910b.tar.gz
 ```
 
 ## 2. Docker
@@ -97,6 +99,7 @@ All of these are documented in [`.env.example`](../.env.example):
 | `HOST` | `0.0.0.0` | Bind address |
 | `PORT` | `8100` | Listen port |
 | `API_KEYS` | — | Comma-separated keys callers must present in `X-API-Key`. **Required.** |
+| `ELEVATED_API_KEYS` | — | Subset of `API_KEYS` authorised for `trust_level: elevated` agents. Empty means no key may invoke one. |
 | `RATE_LIMIT_RPM` | `60` | Per-caller requests/minute. In-process, so it applies per worker. |
 | `A2A_REGISTRY_PATH` | `registry/capabilities.yaml` | Which capabilities registry to load. |
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `subprocess` (runs a real command) or `echo` (returns the prompt, no execution — for smoke tests). |
@@ -106,6 +109,9 @@ All of these are documented in [`.env.example`](../.env.example):
 | `A2A_AUDIT_EVENT_ROUTER_URL` | `http://localhost:8085/events` | Where audit events are POSTed. Any HTTP endpoint accepting a JSON body works. |
 | `A2A_AUDIT_EVENT_ROUTER_TOKEN` | *(empty)* | Sent to the sink as `Authorization: Bearer`. Required by bulletproof-event-router, which rejects unauthenticated events (401). |
 | `A2A_AUDIT_TIMEOUT_S` | `1.5` | Seconds to wait for the audit sink before giving up. |
+
+The optional `AAB_*` settings turn on authorization through bulletproof-authz-broker and page
+reads; see [ADMINISTRATOR.md](ADMINISTRATOR.md#configuration-environment-variables).
 
 Audit emission is best-effort: an unreachable sink logs a warning and never blocks an
 invocation. [`bulletproof-event-router`](https://github.com/BulletproofSoftwareAI/bulletproof-event-router)

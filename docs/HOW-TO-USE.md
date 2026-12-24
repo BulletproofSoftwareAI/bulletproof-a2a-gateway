@@ -1,7 +1,8 @@
 # How to Use — bulletproof-a2a-gateway
 
 This is the complete, real endpoint reference, taken directly from
-[`src/main.py`](../src/main.py) and [`src/adapters/mcp_bridge.py`](../src/adapters/mcp_bridge.py).
+[`src/main.py`](../src/main.py), [`src/web_read.py`](../src/web_read.py) and
+[`src/adapters/mcp_bridge.py`](../src/adapters/mcp_bridge.py).
 Examples run against the registry shipped in `registry/capabilities.yaml` (three example
 agents: `example-reviewer`, `example-researcher`, `example-builder`) and use
 `http://localhost:8100` (the `.env.example` port) — adjust to your run port.
@@ -114,6 +115,9 @@ Errors:
 - `429` — `Rate limit exceeded: 60 requests per 60s` (per `caller_id`, limit from `RATE_LIMIT_RPM`).
 - `403` — for `trust_level: elevated` agents (`example-builder`), when the caller's API key is
   not listed in `ELEVATED_API_KEYS`. See "Elevated agents over REST" below.
+- With `AAB_URL` set, the broker's answer: `401` (no `X-AAB-Principal`), `403` (denied or
+  escalated) or `503` (broker unreachable). See
+  [ADMINISTRATOR.md](ADMINISTRATOR.md#authorization-aab).
 
 ### Elevated agents over REST
 
@@ -211,6 +215,22 @@ reaches the executor, the job or the log.
 
 > **Jobs are in-memory.** The job store is a process-local dict; jobs do not survive a restart
 > and are not shared across replicas.
+
+### `POST /api/v1/web/read` — read a web page (auth)
+
+Reads one page through bulletproof-authz-broker's web adapter and returns it inside an
+`<untrusted-web-content>` envelope. It needs the broker (`AAB_URL`, `AAB_NODE_ID`,
+`AAB_PEP_TOKEN`) and a converter (`AAB_WEB_CONVERTER_URL`); without them it answers `503`.
+
+```bash
+curl -s -X POST http://localhost:8100/api/v1/web/read \
+  -H "X-API-Key: <key>" -H "X-AAB-Principal: <base64url JSON principal>" \
+  -H "Content-Type: application/json" \
+  -d '{"url": "https://docs.example.com/page", "caller_id": "ci-pipeline-42"}'
+```
+
+The answer's fields and every refusal are listed in
+[ADMINISTRATOR.md](ADMINISTRATOR.md#page-reads-post-apiv1webread).
 
 ### `GET /.well-known/agent.json` — A2A agent card (public)
 
@@ -329,7 +349,7 @@ number of more than 4300 digits anywhere in the body is refused earlier as unpar
 | `-32700` | Parse error — body is not valid JSON, not a JSON object, or holds a lone surrogate escape (`"\ud800"`), which is not valid Unicode |
 | `-32601` | Method not found, or `tool not found: <name>` |
 | `-32602` | Invalid params — missing `name`, `arguments` not an object, or an argument that is missing, the wrong type, too long or unknown |
-| `-32603` | Trust check failed, or agent invocation raised |
+| `-32603` | Trust check failed, the authz broker did not allow the call (`not authorized: <reason>`), or agent invocation raised |
 | `-32429` | Rate limit exceeded (non-standard code used by this bridge) |
 
 ### Elevated trust over MCP
