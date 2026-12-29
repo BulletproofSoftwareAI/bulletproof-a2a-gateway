@@ -88,6 +88,8 @@ empty, elevated agents are registered and discoverable but invocable by nobody.
 
 ## Authorization (AAB)
 
+Setup steps and an example call: [POLICY-ENFORCEMENT.md](POLICY-ENFORCEMENT.md).
+
 The API key says a caller may talk to the gateway; it does not say what an
 agent may do, on whose behalf. Set `AAB_URL`, `AAB_NODE_ID` and
 `AAB_PEP_TOKEN` and the gateway becomes a policy enforcement point for the

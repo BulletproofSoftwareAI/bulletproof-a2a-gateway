@@ -11,6 +11,7 @@ example registry lives alongside the default one rather than here:
 | File | What it is |
 |------|------------|
 | [`../registry/capabilities.conductor.yaml`](../registry/capabilities.conductor.yaml) | A 36-agent registry for the Claude Code conductor plugin suite — 17 from conductor-dev, 19 from conductor-kernel, 7 elevated. Optional. |
+| [`signed_invoke.py`](signed_invoke.py) | Invokes one agent with a signed `X-AAB-Principal`, for a gateway that [enforces policy](../docs/POLICY-ENFORCEMENT.md). |
 
 Every id in that registry is a full plugin-qualified address
 (`conductor-dev:conductor-architect`, `conductor-kernel:ciso`). Bare ids such as
