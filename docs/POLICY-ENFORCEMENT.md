@@ -3,8 +3,9 @@
 With a [bulletproof-authz-broker](https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker)
 (AAB) configured, the gateway asks it before each invoke, on REST (`/api/v1/agents/<id>/invoke`) and
 on MCP (`tools/call` on `/mcp`). An invoke that is not allowed is refused with a reason and no job is
-created. Without `AAB_URL` no broker is asked: invokes run as before, or, with `AAB_REQUIRED=1`, the
-gateway refuses each one with `503`.
+created. Without `AAB_URL` no broker is asked: invokes run as before, or are all refused with
+`AAB_REQUIRED=1`. The status codes on this page are for REST; on MCP a refusal is a JSON-RPC error in
+an HTTP `200`.
 
 The gateway decodes the caller's `X-AAB-Principal` header and sends the object, unchanged, in its
 request to the broker. The broker verifies it by its `aab-principal-v1` contract and signs its
@@ -39,9 +40,8 @@ decision, and the gateway checks that signature. Details:
 
 3. Start the broker with the `export` line that `aab init` printed, then `aab serve`.
 
-4. Set these for the gateway and start it again so that it reads them. **With Docker Compose, run
-   `docker compose up -d`, which recreates the container. `docker compose restart` keeps the old
-   environment, and invokes go on unchecked.**
+4. Set these for the gateway and start it again so that it reads them.
+   **`docker compose restart` keeps the old environment; use `up -d`.**
 
    | Variable | Value |
    |---|---|
@@ -51,17 +51,17 @@ decision, and the gateway checks that signature. Details:
    | `AAB_REQUIRED` | `1`, so that a missing `AAB_URL` refuses invokes |
    | `AAB_TIMEOUT_S` | optional, how long to wait for the broker (default 1 second) |
 
-5. Check it: an invoke without an `X-AAB-Principal` header must now answer `401`.
+5. Check it: a REST invoke without an `X-AAB-Principal` header must now answer `401`.
 
 ## Example
 
 [`examples/signed_invoke.py`](../examples/signed_invoke.py) signs a proof and invokes an agent. It
 reads the gateway key from the file named in `API_KEY_FILE`, or from `API_KEY` if that is already in
-the environment. Replace `my-agent` with an `agent_id` from your registry; one that is not registered
-answers `404`.
+the environment. `example-reviewer` is in the example registry and takes any gateway key; an agent with
+`trust_level: elevated` needs a key from `ELEVATED_API_KEYS`.
 
 ```sh
-API_KEY_FILE=./gateway.key python examples/signed_invoke.py researcher.pem researcher my-agent "hello"
+API_KEY_FILE=./gateway.key python examples/signed_invoke.py researcher.pem researcher example-reviewer "hello"
 ```
 
 | Case | Answer on REST |
@@ -73,7 +73,7 @@ API_KEY_FILE=./gateway.key python examples/signed_invoke.py researcher.pem resea
 | no `X-AAB-Principal` header | `401` `X-AAB-Principal header is required` |
 | the broker does not answer | `503` `authorization unavailable` |
 
-On MCP the same refusals are JSON-RPC errors: `not authorized: <reason>`.
+On MCP the error text is `not authorized: <reason>`.
 
 ## What it does not cover
 
