@@ -5,6 +5,14 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
+## Unreleased
+
+- New page `docs/POLICY-ENFORCEMENT.md`: how to have every invoke, REST and MCP, decided by
+  bulletproof-authz-broker, with an example call and what is not covered. The enforcement itself is
+  not new and has not changed.
+- Tests: each pinned `aab-principal-v1` vector now also goes through the gateway, on REST and on
+  MCP, to the broker's own code instead of a stand-in.
+
 ## 1.4.1 — 2026-12-21 — page-read security fixes
 
 Patch: two security fixes to `POST /api/v1/web/read` (#33), and its docs (README and

@@ -1,0 +1,82 @@
+# Policy enforcement: who may invoke which agent
+
+With a [bulletproof-authz-broker](https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker)
+(AAB) configured, the gateway asks it before each invoke, on REST (`/api/v1/agents/<id>/invoke`) and
+on MCP (`tools/call` on `/mcp`). An invoke that is not allowed is refused with a reason and no job is
+created. Without `AAB_URL` nothing is asked, unless `AAB_REQUIRED=1`.
+
+The gateway passes the caller's `X-AAB-Principal` header on unchanged. The broker verifies it by its
+`aab-principal-v1` contract and signs its decision, and the gateway checks that signature. Details:
+[ADMINISTRATOR.md](ADMINISTRATOR.md#authorization-aab).
+
+## Configure
+
+1. Create a broker node and a key for the calling agent, and enroll that agent. `aab init` prints the
+   node id and the tokens once.
+
+   ```sh
+   aab init ./node
+   aab keygen researcher.pem                      # prints the agent's did:key
+   aab enroll researcher --identity <did:key of researcher.pem> --policy ./node/policy.yaml
+   ```
+
+2. A new agent class starts in `observe` mode: the broker records what it would refuse, and lets it
+   through. An identity that does not verify is refused in every mode. To enforce, set this in
+   `node/policy.yaml`:
+
+   ```yaml
+   agents:
+     researcher:
+       mode: enforce
+       identities: [<did:key of researcher.pem>]
+       grant:
+         capabilities: {a2a.invoke: [invoke]}
+         ceiling: internal
+         reach: [internal]
+   ```
+
+3. Start the broker with the `export` line that `aab init` printed, then `aab serve`.
+
+4. Set these for the gateway and restart it:
+
+   | Variable | Value |
+   |---|---|
+   | `AAB_URL` | the broker's address |
+   | `AAB_NODE_ID` | `node_id` from `aab init` |
+   | `AAB_PEP_TOKEN` | the `pep` token from `aab init` |
+   | `AAB_REQUIRED` | `1`, so that a missing `AAB_URL` refuses invokes |
+   | `AAB_TIMEOUT_S` | optional, how long to wait for the broker (default 1 second) |
+
+## Example
+
+[`examples/signed_invoke.py`](../examples/signed_invoke.py) signs a new proof and invokes an agent:
+
+```sh
+API_KEY=<gateway key> python examples/signed_invoke.py researcher.pem researcher my-agent "hello"
+```
+
+| Case | Answer on REST |
+|---|---|
+| enrolled key, capability granted | `202` with a `job_id` |
+| another key, or a class that is not enrolled | `403` `identity not bound to agent class` |
+| expired, altered or wrongly signed proof | `403` `identity not verified` |
+| no `X-AAB-Principal` header | `401` `X-AAB-Principal header is required` |
+| the broker does not answer | `503` `authorization unavailable` |
+
+On MCP the same refusals are JSON-RPC errors: `not authorized: <reason>`.
+
+## What it does not cover
+
+- **What the agent is asked to do.** The broker decides on the caller, the target agent and its
+  classification. It does not see the prompt.
+- **Tools the agent uses itself.** The gateway's MCP tools are its registered agents. It does not
+  forward calls to other MCP servers. To put policies in front of one, use the MCP proxy of
+  bulletproof-core.
+- **MCP clients with fixed headers.** A proof lives at most 300 seconds by default, so a client that can
+  only send a fixed header, as in a static MCP settings file, needs something that signs each call.
+- **Calls that do not go through the gateway.**
+
+## Tests
+
+`tests/test_contract_real_broker.py` sends every vector of the pinned `aab-principal-v1` contract
+through the gateway, on REST and on MCP, to the broker's own code.
