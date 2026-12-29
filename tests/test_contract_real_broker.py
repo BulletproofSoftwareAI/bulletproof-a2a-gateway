@@ -125,7 +125,10 @@ def test_vector_through_gateway_and_real_broker(gateway, vector, surface):
     if expect.get("error") in REFUSED_AT_PEP:
         assert "X-AAB-Principal" in reason
         assert broker.requests == 0
-    elif not expect["valid"]:
+        return
+    assert broker.requests == 1
+    assert broker.last_decision()["decision"] == ("allow" if expect["valid"] else "deny")
+    if not expect["valid"]:
         assert "identity not verified" in reason
         assert broker.last_decision()["detail"] == expect["broker_detail"]
 
@@ -136,5 +139,5 @@ def test_verified_caller_without_the_grant_is_refused(gateway, surface):
     c, broker, invoked = gateway(vector, {"db.read": ["get"]})
     ran, reason = _send(c, surface, vector)
     assert (ran, invoked, broker.requests) == (False, [], 1)
-    assert "identity not verified" not in reason
-    assert broker.last_decision()["reason"] in reason
+    assert "capability not granted" in reason
+    assert broker.last_decision()["reason"] == "capability not granted"

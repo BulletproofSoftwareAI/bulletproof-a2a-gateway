@@ -3,10 +3,12 @@
 With a [bulletproof-authz-broker](https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker)
 (AAB) configured, the gateway asks it before each invoke, on REST (`/api/v1/agents/<id>/invoke`) and
 on MCP (`tools/call` on `/mcp`). An invoke that is not allowed is refused with a reason and no job is
-created. Without `AAB_URL` nothing is asked, unless `AAB_REQUIRED=1`.
+created. Without `AAB_URL` no broker is asked: invokes run as before, or, with `AAB_REQUIRED=1`, the
+gateway refuses each one with `503`.
 
-The gateway passes the caller's `X-AAB-Principal` header on unchanged. The broker verifies it by its
-`aab-principal-v1` contract and signs its decision, and the gateway checks that signature. Details:
+The gateway decodes the caller's `X-AAB-Principal` header and sends the object, unchanged, in its
+request to the broker. The broker verifies it by its `aab-principal-v1` contract and signs its
+decision, and the gateway checks that signature. Details:
 [ADMINISTRATOR.md](ADMINISTRATOR.md#authorization-aab).
 
 ## Configure
@@ -37,7 +39,9 @@ The gateway passes the caller's `X-AAB-Principal` header on unchanged. The broke
 
 3. Start the broker with the `export` line that `aab init` printed, then `aab serve`.
 
-4. Set these for the gateway and restart it:
+4. Set these for the gateway and start it again so that it reads them. **With Docker Compose, run
+   `docker compose up -d`, which recreates the container. `docker compose restart` keeps the old
+   environment, and invokes go on unchecked.**
 
    | Variable | Value |
    |---|---|
@@ -47,17 +51,23 @@ The gateway passes the caller's `X-AAB-Principal` header on unchanged. The broke
    | `AAB_REQUIRED` | `1`, so that a missing `AAB_URL` refuses invokes |
    | `AAB_TIMEOUT_S` | optional, how long to wait for the broker (default 1 second) |
 
+5. Check it: an invoke without an `X-AAB-Principal` header must now answer `401`.
+
 ## Example
 
-[`examples/signed_invoke.py`](../examples/signed_invoke.py) signs a new proof and invokes an agent:
+[`examples/signed_invoke.py`](../examples/signed_invoke.py) signs a proof and invokes an agent. It
+reads the gateway key from the file named in `API_KEY_FILE`, or from `API_KEY` if that is already in
+the environment. Replace `my-agent` with an `agent_id` from your registry; one that is not registered
+answers `404`.
 
 ```sh
-API_KEY=<gateway key> python examples/signed_invoke.py researcher.pem researcher my-agent "hello"
+API_KEY_FILE=./gateway.key python examples/signed_invoke.py researcher.pem researcher my-agent "hello"
 ```
 
 | Case | Answer on REST |
 |---|---|
-| enrolled key, capability granted | `202` with a `job_id` |
+| enrolled key, call within the grant | `202` with a `job_id` |
+| the agent's `classification` is above the class's `ceiling` | `403` `classification exceeds ceiling` |
 | another key, or a class that is not enrolled | `403` `identity not bound to agent class` |
 | expired, altered or wrongly signed proof | `403` `identity not verified` |
 | no `X-AAB-Principal` header | `401` `X-AAB-Principal header is required` |
@@ -79,4 +89,5 @@ On MCP the same refusals are JSON-RPC errors: `not authorized: <reason>`.
 ## Tests
 
 `tests/test_contract_real_broker.py` sends every vector of the pinned `aab-principal-v1` contract
-through the gateway, on REST and on MCP, to the broker's own code.
+to the gateway, on REST and on MCP, with the broker's own code behind it. The gateway refuses the
+three with a missing or malformed header itself; the broker decides the others.

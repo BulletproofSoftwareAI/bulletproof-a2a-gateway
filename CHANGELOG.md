@@ -10,8 +10,8 @@ report it.
 - New page `docs/POLICY-ENFORCEMENT.md`: how to have every invoke, REST and MCP, decided by
   bulletproof-authz-broker, with an example call and what is not covered. The enforcement itself is
   not new and has not changed.
-- Tests: each pinned `aab-principal-v1` vector now also goes through the gateway, on REST and on
-  MCP, to the broker's own code instead of a stand-in.
+- Tests: the pinned `aab-principal-v1` vectors now also run on REST and on MCP with the broker's own
+  code behind the gateway instead of a stand-in.
 
 ## 1.4.1 — 2026-12-21 — page-read security fixes
 
