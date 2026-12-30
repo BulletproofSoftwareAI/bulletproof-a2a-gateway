@@ -7,6 +7,7 @@ report it.
 
 ## Unreleased
 
+- **New overview picture, briefing and slide deck.** They describe 1.4.1 (before: 1.2.15). The video is still the one for 1.2.15.
 - New page `docs/POLICY-ENFORCEMENT.md`: how to have every invoke, REST and MCP, decided by
   bulletproof-authz-broker, with an example call and what is not covered. The enforcement itself is
   not new and has not changed.

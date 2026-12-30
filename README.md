@@ -5,7 +5,7 @@
 ![bulletproof-a2a-gateway — overview](docs/media/infographic.png)
 
 > 📚 **Docs:** [`docs/`](docs/) (overview, install, how-to-use, administrator, SBOM, security scan).
-> 🎬 **Media:** slide deck, explainer video, and briefing doc in [`media/`](media/).
+> 🎬 **Media:** slide deck, briefing doc and explainer video in [`media/`](media/). The picture above, the deck and the briefing describe 1.4.1; the video is still the one for 1.2.15.
 
 `bulletproof-a2a-gateway` is a FastAPI service that lets agents (and external
 callers) invoke other agents' capabilities safely. It authenticates callers,
