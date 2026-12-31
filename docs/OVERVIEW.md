@@ -2,7 +2,7 @@
 
 `bulletproof-a2a-gateway` is a [FastAPI](https://fastapi.tiangolo.com/) service that lets
 agents (and external callers) invoke other agents' capabilities **safely**. It authenticates
-every caller, enforces per-caller rate limits, audits every invocation, and bridges to the
+callers, limits requests per `caller_id`, audits each invocation it starts, and bridges to the
 [Model Context Protocol (MCP)](https://modelcontextprotocol.io/) so the same agents are
 reachable from MCP-aware clients (Claude Code, Claude Desktop, the MCP Inspector).
 
@@ -17,8 +17,8 @@ a configurable command template — the invoker is pluggable.
 | **Capability registry** | `src/agents.py` + `registry/capabilities.yaml` | YAML is the source of truth. Agents load at import time; every entry is reachable unless it sets `externally_callable: false`. |
 | **Authenticated invocation** | `src/auth.py` | Callers present an `X-API-Key` header. Keys come from the `API_KEYS` env var (comma-separated). |
 | **Authorization (optional)** | `src/authz.py` | With `AAB_URL` set, every REST and MCP invoke needs a signed allow from [bulletproof-authz-broker](https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker); no answer means refused. See [ADMINISTRATOR.md](ADMINISTRATOR.md#authorization-aab). |
-| **Rate limiting** | `src/rate_limiter.py` | In-memory sliding-window limiter, keyed by `caller_id`. Limit is read from `RATE_LIMIT_RPM` (default 60 requests / 60 s). |
-| **Audit** | `src/audit.py` | Every invoke/complete/fail fires a best-effort event to an external HTTP sink. Never blocks the invocation. |
+| **Rate limiting** | `src/rate_limiter.py` | In-memory sliding-window limiter, keyed by `caller_id`, which the caller chooses. Limit is read from `RATE_LIMIT_RPM` (default 60 requests / 60 s). |
+| **Audit** | `src/audit.py` | Each invocation it starts sends best-effort events (start, complete, fail) to an external HTTP sink. Refused calls and page reads send none. Never blocks the invocation. |
 | **Async job dispatch** | `src/main.py` | REST invocations run as FastAPI background tasks; callers poll a `job_id`. |
 | **Agent execution** | `src/invoker.py` | Pluggable executor (`A2A_INVOKER_EXECUTOR`): `subprocess` (default) runs a configurable command template as an async subprocess; `echo` returns the prompt without executing anything. Timeout is read from `A2A_INVOKER_TIMEOUT_S` (default 300s). |
 | **MCP bridge** | `src/adapters/mcp_bridge.py` | JSON-RPC 2.0 over HTTP at `POST /mcp` — `initialize`, `tools/list`, `tools/call`. Each agent becomes one MCP tool. |

@@ -375,9 +375,9 @@ curl -s -X POST http://localhost:8100/mcp \
 
 ## Audit events
 
-Every invoke (start / complete / failed / error) fires a best-effort audit event to an external
-HTTP sink (default `http://localhost:8085/events`, override with
-`A2A_AUDIT_EVENT_ROUTER_URL`). Audit failures are logged but **never** block or fail an
+Each invocation the gateway starts sends best-effort audit events (start / complete / failed / error)
+to an external HTTP sink (default `http://localhost:8085/events`, override with
+`A2A_AUDIT_EVENT_ROUTER_URL`). Refused calls and page reads send none. Audit failures are logged but **never** block or fail an
 invocation. Each event is a JSON object with top-level `category` (`external`), `type`
 (`agent_invoked`, `agent_completed` or `agent_failed`), `source` (`a2a-gateway`),
 `timestamp`, `correlation_id` (the job id) and `payload`. The `payload` carries
