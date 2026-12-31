@@ -52,7 +52,7 @@ curl -s http://localhost:8100/health
 
 The answer follows the suite's [health/v1](https://github.com/BulletproofSoftwareAI/bulletproof-marketplace/blob/main/contracts/health-v1.md)
 contract: HTTP 200 while `status` is `ok` or `degraded`, 503 when `down`. `registry` is required
-(`down` if the agent registry cannot be read). The rest are optional: `api_keys` (`off` while
+(the gateway does not start with an agent registry it cannot read). The rest are optional: `api_keys` (`off` while
 `API_KEYS` is unset, so every authenticated route refuses), `authz_broker` (`off` without
 `AAB_URL`; `degraded` while the broker is unreachable or the node id or PEP token is missing)
 and `audit_sink` (`off` without `A2A_AUDIT_EVENT_ROUTER_TOKEN`; `degraded` after a failed audit

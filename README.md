@@ -9,7 +9,7 @@
 
 `bulletproof-a2a-gateway` is a FastAPI service that lets agents (and external
 callers) invoke other agents' capabilities safely. It authenticates callers,
-enforces per-caller rate limits, audits every invocation, and bridges to MCP so
+limits requests per `caller_id`, audits each invocation it starts, and bridges to MCP so
 an agent's capabilities can be exposed and called over a uniform API.
 
 **It is agent-runtime agnostic.** You register your own agents in a YAML
@@ -26,11 +26,11 @@ about a particular CLI or agent framework is baked in.
   comes from the key itself and not from anything the caller can assert.
 - **Authorization** — with `AAB_URL` set, every invoke needs a signed allow from
   [bulletproof-authz-broker](https://github.com/BulletproofSoftwareAI/bulletproof-authz-broker)
-  and is refused when the broker does not answer
+  and is refused when the broker does not answer. In the broker's observe mode it only records what its policy would refuse
   ([details](docs/ADMINISTRATOR.md#authorization-aab)). Off without it.
-- **Rate limiting** — per-caller requests/minute, set by `RATE_LIMIT_RPM`.
-- **Audit** — every invocation POSTs a JSON event to a sink of your choosing.
-- **MCP bridge** — every registered agent is also exposed as an MCP tool.
+- **Rate limiting** — requests/minute per `caller_id`, which the caller chooses; set by `RATE_LIMIT_RPM`.
+- **Audit** — each invocation it starts POSTs a JSON event to a sink of your choosing. Refused calls and page reads send none.
+- **MCP bridge** — every registered agent is also exposed as an MCP tool, unless it is marked `externally_callable: false`.
 - **Page reads** — `POST /api/v1/web/read` reads a web page for an agent through
   the authz broker's web adapter: the broker must grant the read, and the page
   comes back only inside the converter's untrusted-content envelope, with

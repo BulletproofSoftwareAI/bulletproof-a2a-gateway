@@ -5,28 +5,33 @@ This page describes bulletproof-a2a-gateway 1.4.1, released 2026-12-21. The READ
 ## What it does
 
 The gateway lets agents and other programs call your agents over one interface, on port 8100. It checks who is
-calling, limits how often, starts the agent and reports each call to an audit log.
+calling, limits how often, starts the agent and reports each call it starts to an audit log.
 
 It works with any agent you can start from a command line. You list your agents in `registry/capabilities.yaml`. An
 agent that is not on the list cannot be called.
 
 ## The way of a call
 
+On REST, in this order:
+
 1. The caller sends an API key in `X-API-Key`. A missing or wrong key is refused.
-2. The rate limit is checked: 60 requests a minute per caller, unless you change `RATE_LIMIT_RPM`.
+2. The rate limit is checked: 60 requests a minute per `caller_id`, unless you change `RATE_LIMIT_RPM`. The
+   caller chooses its `caller_id`, so this does not stop an attacker.
 3. The registry is checked. An agent marked `elevated` needs a key from `ELEVATED_API_KEYS`.
 4. If you use bulletproof-authz-broker, it decides about this exact call. Without a signed answer the call is refused.
+   For an agent class in the broker's observe mode it only records what its policy would refuse.
 5. The gateway starts the agent with your command. No shell is used, so a prompt cannot add arguments.
 6. An audit event is sent. If the receiver is away, the call still runs and the log has a warning.
+   A refused call and a page read send no event.
 
 ## Two ways to call
 
 | Way | How it answers |
 |---|---|
 | REST, `POST /api/v1/agents/<agent>/invoke` | At once, with a job number. The caller asks for the result later. |
-| MCP, `/mcp` | When the agent is done, in the same answer. Every agent on the list is an MCP tool. |
+| MCP, `/mcp` | When the agent is done, in the same answer. Every agent on the list is an MCP tool, unless it is marked `externally_callable: false`. |
 
-Both follow the same rules.
+Both make the same checks. MCP looks at the agent and its trust level before the rate limit.
 
 ## Page reads
 
@@ -43,8 +48,8 @@ where the broker's starter policy puts every agent. The list of allowed hosts co
 
 ## Health
 
-`GET /health` follows health/v1, the suite's common format, since 1.3.0. It says `ok`, `degraded` when something optional
-you set up is failing, or `down` with HTTP 503 when the agent list cannot be read.
+`GET /health` follows health/v1, the suite's common format, since 1.3.0. It says `ok`, or `degraded` when something
+optional you set up is failing. With an agent list that it cannot read, the gateway does not start.
 
 ## Try it
 
