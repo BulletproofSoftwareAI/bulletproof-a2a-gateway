@@ -193,7 +193,7 @@ registry entry). Update steps for a host install are in
 
 [bulletproofsoftware](https://github.com/BulletproofSoftwareAI/bulletproofsoftware) runs
 the Bulletproof tools as one Docker Compose stack.
-[Bulletproof suite v1.0.7](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.0.7)
+[Bulletproof suite v1.1.0](https://github.com/BulletproofSoftwareAI/bulletproofsoftware/releases/tag/v1.1.0)
 records:
 
 - **Pinned release.** `components.lock` pins this repo at tag `v1.4.1`, commit
@@ -209,7 +209,7 @@ records:
 - **How it runs there.** It has its own container, `bulletproofsoftware-a2a-gateway` by
   default, from the `python-services` image. The gateway listens on `127.0.0.1:8100` inside
   it and is reached only through that container's relay on port 8180, by the front door
-  and the home app. It keeps no state on disk, and it sends its audit events to the
+  and the home app (and by memory when the optional memory delegation is switched on). It keeps no state on disk, and it sends its audit events to the
   stack's event-router. Every invoke needs a decision from the stack's authz-broker
   (`AAB_REQUIRED=1`), and page reads go through the stack's markdown-for-agents
   container.
