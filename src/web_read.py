@@ -395,7 +395,7 @@ def _read(url: str, principal: dict, chain: list, web: dict):
 @router.post("/api/v1/web/read", response_model=WebReadResponse, tags=["Web"])
 async def web_read(request: WebReadRequest, http_request: Request, api_key: str = Depends(require_api_key)):
     """Read one page for the calling agent, authorized by the broker, framed by the converter."""
-    _rate_limiter.rate_limiter.check(request.caller_id)  # the module attribute: tests reload it
+    _rate_limiter.rate_limiter.check(request.caller_id, api_key)  # the module attribute: tests reload it
     if not authz.enabled():
         raise _refuse(503, "not_configured", "page reads need the authorization broker: AAB_URL is not configured")
     if not (os.environ.get("AAB_NODE_ID", "").strip() and os.environ.get("AAB_PEP_TOKEN", "").strip()):

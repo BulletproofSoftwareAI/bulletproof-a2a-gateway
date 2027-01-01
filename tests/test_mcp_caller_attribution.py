@@ -12,6 +12,7 @@ internal-error text.
 
 from __future__ import annotations
 
+import asyncio
 import re
 
 import pytest
@@ -47,11 +48,17 @@ def _returner(make):
     return ex
 
 
+class _Halt(BaseException):
+    """Neither an Exception nor an interrupt the gateway re-raises."""
+
+
 # outcome -> (executor factory, closing event)
 OUTCOMES = {
     "complete": (lambda: _returner(lambda: _ir()(success=True, output="ok", return_code=0)), "invoke_complete"),
     "failed": (lambda: _returner(lambda: _ir()(success=False, error="bad", return_code=2)), "invoke_failed"),
     "raised": (lambda: _raiser(lambda: RuntimeError("boom")), "invoke_error"),
+    "cancelled": (lambda: _raiser(asyncio.CancelledError), "invoke_error"),
+    "interrupted": (lambda: _raiser(lambda: _Halt("halt")), "invoke_error"),
 }
 
 # caller_id sent -> caller_id recorded (the documented default is the literal "mcp-client")
@@ -60,6 +67,8 @@ CALLERS = {
     "empty": ("", "mcp-client"),
     "null": (None, "mcp-client"),
     "named": ("svc-a", "svc-a"),
+    # Kept exactly: not trimmed, not lower-cased, line breaks not removed.
+    "exact": ("  Svc-A\r\nX ", "  Svc-A\r\nX "),
     "256-plain": ("c" * 256, "c" * 256),
     "256-astral": ("\U0001F600" * 256, "\U0001F600" * 256),
 }
@@ -80,6 +89,34 @@ class TestMcpAuditRecordsTheCaller:
         ]
 
 
+class TestRestAuditRecordsTheCaller:
+    @pytest.mark.parametrize("outcome", list(OUTCOMES))
+    @pytest.mark.parametrize("caller", ["named", "exact", "256-plain", "256-astral"])
+    def test_every_event_records_the_caller(self, app_env, monkeypatch, posted, caller, outcome):  # noqa: F811
+        sent, recorded = CALLERS[caller]
+        make_executor, closing = OUTCOMES[outcome]
+        main = _with_executor(app_env, monkeypatch, make_executor())
+        r = TestClient(main.app, raise_server_exceptions=False).post(
+            "/api/v1/agents/test-standard/invoke", json={"prompt": "hi", "caller_id": sent}, headers=H)
+        assert r.status_code == 202, r.status_code
+        events = [(b["payload"]["event"], b["payload"]["caller_id"]) for b in posted]
+        assert events == [("invoke_start", recorded), (closing, recorded)]
+
+
+class TestRestNonFiniteNumbers:
+    @pytest.mark.parametrize("number", ["NaN", "Infinity", "-Infinity", "1e400"])
+    @pytest.mark.parametrize("field", ["prompt", "context", "caller_id"])
+    def test_is_422_with_no_event(self, app_env, posted, field, number):  # noqa: F811
+        fields = {"prompt": '"hi"', "caller_id": '"svc"', field: number}
+        body = "{" + ", ".join(f'"{k}": {v}' for k, v in fields.items()) + "}"
+        r = TestClient(app_env().app, raise_server_exceptions=False).post(
+            "/api/v1/agents/test-standard/invoke", content=body,
+            headers={**H, "Content-Type": "application/json"})
+        assert r.status_code == 422, r.status_code
+        assert r.json()["detail"][0]["input"] in ("nan", "inf", "-inf")
+        assert posted == []
+
+
 class TestMcpCallerIdTypes:
     @pytest.mark.parametrize("value", [0, False, True, [], {}, 1.5, 12345, ["a"]],
                              ids=["zero", "false", "true", "list", "dict", "float", "int", "list-of-str"])
@@ -97,12 +134,18 @@ class TestMcpCallerIdTypes:
 
 class TestMcpRateLimitPerCaller:
     def test_two_named_callers_have_separate_buckets(self, app_env, monkeypatch, posted):  # noqa: F811
-        main = app_env(RATE_LIMIT_RPM="1")
+        main = app_env(RATE_LIMIT_RPM="1", RATE_LIMIT_KEY_RPM="10")
         c = TestClient(main.app, raise_server_exceptions=False)
         assert "result" in c.post("/mcp", json=_body("caller-a"), headers=H).json()
         assert "result" in c.post("/mcp", json=_body("caller-b"), headers=H).json()
         assert c.post("/mcp", json=_body("caller-a"), headers=H).json()["error"]["code"] == -32429
         assert c.post("/mcp", json=_body(), headers=H).json().get("result") is not None  # the default has its own
+
+    def test_changing_caller_id_does_not_evade_the_limit(self, app_env, monkeypatch, posted):  # noqa: F811
+        main = app_env(RATE_LIMIT_RPM="1")
+        c = TestClient(main.app, raise_server_exceptions=False)
+        assert "result" in c.post("/mcp", json=_body("caller-a"), headers=H).json()
+        assert c.post("/mcp", json=_body("caller-b"), headers=H).json()["error"]["code"] == -32429
 
 
 class TestPublishedSchema:

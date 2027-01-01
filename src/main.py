@@ -96,7 +96,7 @@ class InvokeRequest(BaseModel):
     # Limits shared with the MCP bridge, so both channels accept the same input.
     prompt: str = Field(..., min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt to send to the agent")
     context: Optional[str] = Field(None, max_length=MAX_CONTEXT_CHARS, description="Optional additional context")
-    caller_id: str = Field(..., min_length=1, max_length=MAX_CALLER_ID_CHARS, description="Identifier for the calling system")
+    caller_id: str = Field(..., min_length=1, max_length=MAX_CALLER_ID_CHARS, description="Identifier for the calling system; self-declared, not verified")
 
 
 class InvokeResponse(BaseModel):
@@ -393,8 +393,8 @@ async def invoke_agent_endpoint(
 
     Returns a job_id that can be polled for results.
     """
-    # Rate limit by caller_id
-    rate_limiter.check(request.caller_id)
+    # Rate limit by API key and by caller_id
+    rate_limiter.check(request.caller_id, api_key)
 
     # Validate agent exists
     agent = get_agent(agent_id)

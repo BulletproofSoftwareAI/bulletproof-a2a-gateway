@@ -128,11 +128,14 @@ Two things remain the operator's responsibility:
 
 ### Rate limiting
 
-`RATE_LIMIT_RPM` (default 60) caps requests per `caller_id` per minute. The
-window is in-process, so with multiple workers the effective limit is
-per-worker. `caller_id` is caller-supplied and unauthenticated, so treat the
-limiter as protection against runaway clients, not against a determined
-attacker — for that, rate-limit at the ingress.
+Each request counts against two limits, per minute: `RATE_LIMIT_RPM` (default 60)
+for the `caller_id` it names, and `RATE_LIMIT_KEY_RPM` (default: the same number)
+for the API key it was sent with. `caller_id` is self-declared and not verified,
+so changing it gives a caller no more than the key's limit. Callers that share one
+key share that limit; raise `RATE_LIMIT_KEY_RPM` if they need more together. The
+limiter forgets a name once its requests are older than a minute and never
+remembers more than 10000. The window is in-process, so with multiple workers the
+effective limit is per worker; for a global limit, rate-limit at the ingress.
 
 ### Audit
 
@@ -171,33 +174,24 @@ Events contain the caller id, agent id, job id, trust level, and prompt
 
 These are design limits, not planned work:
 
-- No per-key scoping, expiry, or revocation list.
+- API keys have no scopes, expiry or revocation list, and the gateway will not get
+  them. Rights per agent, and identity proofs that expire, come only from
+  bulletproof-authz-broker: see `docs/POLICY-ENFORCEMENT.md`. Without the broker,
+  any valid key reaches every `standard` agent, and a key stops working only when
+  it is taken out of the gateway's configuration and the gateway is restarted.
 - No persistence for jobs or rate-limit state.
-- `caller_id` is self-asserted.
-- Rate-limiter state keeps one entry per distinct `caller_id` for the process
-  lifetime; an authenticated caller that keeps changing `caller_id` grows
-  memory.
+- `caller_id` is self-asserted: audit events record it as the caller sent it.
 - The `allowed_tools` field in the registry is advisory metadata published in
   discovery responses; the gateway does not enforce it. Enforcement belongs to
   the agent runtime you point the invoker at. Trust tiers are assigned by
   purpose, not by these tool lists (see "How tiers are assigned" above), so a
   `standard` agent may still hold mutating tools.
-- Cancelling an invocation (for example a gateway shutdown) ends the job
-  `failed` but does not kill the `subprocess` executor's child process: the
-  agent command keeps running, and the `A2A_INVOKER_TIMEOUT_S` kill no longer
-  applies to it.
+- A cancelled or timed-out `subprocess` invocation kills the agent command and the
+  processes in its process group. A process that moved itself to another group or
+  session keeps running, and so does the command when the gateway process itself is
+  killed outright (`SIGKILL`) outside a container.
 
 Also found in the final release review and not fixed in this release:
 
-- A REST invoke body whose `prompt`, `context` or `caller_id` is a non-finite
-  JSON number (`NaN`, `Infinity`, or a value such as `1e400`) is answered with
-  HTTP 500 instead of 422; no job or audit event is created.
 - A JSON number of more than 4300 digits anywhere in a request body is refused
   as unparseable: MCP answers `-32700` and REST `400`, with no job or audit event.
-- The test suite checks the `caller_id` recorded on MCP `invoke_start` and on its
-  complete, failed and raised closing events, and on the REST raised
-  `invoke_error`. It does not check the `caller_id` on the cancelled or
-  interrupted `invoke_error` of either channel, on REST `invoke_start`,
-  `invoke_complete` or `invoke_failed`, or that a caller's letter case,
-  surrounding whitespace and CR/LF are kept, so a regression there would pass CI.
-  The released code records the caller exactly on every event of both channels.

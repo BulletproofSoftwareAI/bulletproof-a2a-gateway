@@ -7,6 +7,19 @@ report it.
 
 ## Unreleased
 
+- **The rate limit now also counts per API key.** `caller_id` is self-declared, so changing it
+  used to give a fresh limit. The new setting `RATE_LIMIT_KEY_RPM` is the limit per key and
+  defaults to `RATE_LIMIT_RPM`. **Callers that share one key now share that limit**: raise
+  `RATE_LIMIT_KEY_RPM` if they need more together.
+- The rate limiter forgets callers that have been quiet for a minute and remembers at most 10000;
+  before, it kept every `caller_id` until restart.
+- **Cancelling or timing out a `subprocess` invocation stops the agent command and what it
+  started.** Before, a cancelled command kept running, and a timeout stopped only the command
+  itself. The command now runs in its own session (no controlling terminal).
+- A REST body whose text fields hold `NaN`, `Infinity` or a number such as `1e400` is answered with
+  `422`, not `500`.
+- SECURITY.md says that key rights and expiry come only from bulletproof-authz-broker.
+- Tests check the recorded `caller_id` on every audit event of both channels, kept exactly as sent.
 - **New overview picture, briefing and slide deck.** They describe 1.4.1 (before: 1.2.15). The video is still the one for 1.2.15.
 - New page `docs/POLICY-ENFORCEMENT.md`: how to have every invoke, REST and MCP, decided by
   bulletproof-authz-broker, with an example call and what is not covered. The enforcement itself is

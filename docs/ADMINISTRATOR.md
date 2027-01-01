@@ -18,6 +18,7 @@ starts uvicorn (see [`deploy/README.md`](../deploy/README.md)).
 | `HOST` | `0.0.0.0` | `src/__main__.py` | Bind address for `python -m src` (with plain `uvicorn`, pass `--host`). |
 | `PORT` | `8100` | `src/__main__.py` | Listen port for `python -m src` (with plain `uvicorn`, pass `--port`); must be 1-65535. The Dockerfile exposes and serves on 8100. |
 | `RATE_LIMIT_RPM` | `60` | `src/rate_limiter.py` | Per-caller requests per minute. Read at import; restart to change. Non-numeric or `< 1` values log a warning and fall back to 60. |
+| `RATE_LIMIT_KEY_RPM` | `RATE_LIMIT_RPM` | `src/rate_limiter.py` | Requests per minute per API key, whatever `caller_id` it names. Read at import; restart to change. Invalid values log a warning and fall back to `RATE_LIMIT_RPM`. |
 | `A2A_REGISTRY_PATH` | `registry/capabilities.yaml` | `src/agents.py` | Override the agent registry file location. |
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `src/invoker.py` | Which executor runs an agent: `subprocess` or `echo`. |
 | `A2A_INVOKER_TEMPLATE` | *(empty)* | `src/invoker.py` | **Required for `subprocess`.** The command line that runs an agent. See [Agent execution model](#agent-execution-model). |
@@ -135,7 +136,7 @@ converter. Without any of them it answers `503` and fetches nothing, whatever
 
 Request: `X-API-Key`, the caller's `X-AAB-Principal` (and `X-AAB-Delegation`
 when it acts for another agent), and the body `{"url": "...", "caller_id": "..."}`
-(rate-limited by `caller_id`, like invokes).
+(rate-limited by API key and `caller_id`, like invokes).
 
 1. The route refuses, before the broker is asked or the URL is logged, a URL
    that carries credentials (`user:password@`), is not http(s), has no host,
@@ -203,7 +204,7 @@ Answers:
 | `400` / `401` | — | The principal or chain does not match the broker's decision contract, or is missing |
 | `401` / `403` | — | No `X-API-Key`, or a key that is not configured (checked first) |
 | `422` | — / `request` | The body is invalid, including a URL over 2048 characters; or (`refused: request`) a URL whose recorded form, its query as `?[redacted]`, is over 2048 characters. The adapter caps the resource it sends the broker at 2048 characters, so such a URL is refused rather than fetched under a decision about part of it |
-| `429` | — | The `caller_id` is over `RATE_LIMIT_RPM` |
+| `429` | — | The `caller_id` is over `RATE_LIMIT_RPM`, or the API key over `RATE_LIMIT_KEY_RPM` |
 
 One broker client serves every page read of the process, so a broker outage
 is journaled across requests (in memory, and appended to `AAB_OUTAGE_JOURNAL`
@@ -236,12 +237,14 @@ and a mock converter.
 
 ## Rate limiting
 
-`src/rate_limiter.py` is an in-memory sliding-window limiter keyed by `caller_id`, sized by
-`RATE_LIMIT_RPM` requests per 60 s. Because state is in-process:
+`src/rate_limiter.py` is an in-memory sliding-window limiter. Each request counts
+against its `caller_id` (`RATE_LIMIT_RPM` requests per 60 s) and against its API key
+(`RATE_LIMIT_KEY_RPM`, by default the same number). Because state is in-process:
 
 - Limits are **per replica**, not global. Behind a load balancer, effective limits scale with
   replica count.
 - State resets on restart.
+- Callers that share an API key share its limit; raise `RATE_LIMIT_KEY_RPM` for a shared key.
 - A caller that omits/reuses `caller_id` shares a bucket. Callers should send a stable, unique
   `caller_id`.
 
@@ -323,13 +326,14 @@ These are properties of the current design, not defects awaiting a fix. Plan aro
 1. **Jobs are in-memory and single-process.** No persistence, no cross-replica sharing. A
    restart loses in-flight and completed job records.
 2. **Rate-limit state is per-process.** Behind a load balancer the effective limit is
-   `RATE_LIMIT_RPM × replicas`. Enforce a global limit at the ingress if you need one.
+   the configured limit × replicas. Enforce a global limit at the ingress if you need one.
 3. **`caller_id` is self-asserted.** It identifies a caller for rate-limiting and audit
-   correlation; it is not authenticated.
+   correlation; it is not authenticated. The limit per API key holds whatever it says.
 4. **API keys are coarsely scoped.** Scoping is one bit wide: any valid key reaches any
    `standard` agent, and any key listed in `ELEVATED_API_KEYS` reaches *every* `elevated`
    agent. There is no per-agent scoping, no expiry, and no revocation list beyond editing the
-   two variables and restarting. Terminate finer-grained authorization in front of the gateway.
+   two variables and restarting. For rights per agent and proofs that expire, use the
+   authorization broker ([POLICY-ENFORCEMENT.md](POLICY-ENFORCEMENT.md)); the gateway has no other way.
 5. **`allowed_tools` is advisory, and it is not public.** The gateway publishes it on the
    authenticated `GET /api/v1/agents` but does not enforce it; your agent runtime must. It is
    kept off `GET /.well-known/agent.json`, which takes no authentication, because the tool list
@@ -340,19 +344,9 @@ These are properties of the current design, not defects awaiting a fix. Plan aro
    caller instead of loudly at the operator.
 7. **Job results are readable by any valid key** that knows the job id (UUID4).
 
-The registry, `RATE_LIMIT_RPM` and the audit settings are read once at import; the invoker
+The registry, the rate limits and the audit settings are read once at import; the invoker
 settings and the API keys are read from the environment on each call. A process's environment
 is fixed when it starts, so **restart the gateway** after changing any of them.
-
-## Prior known gaps, now closed
-
-Earlier releases documented these; they are fixed as of the current `main`:
-
-- The port story is unified on **8100** across `.env.example`, README, Dockerfile, and registry.
-- `RATE_LIMIT_RPM` is read by the limiter.
-- `AUDIT_DB_PATH` is removed — no local DB was ever written and audit is HTTP-only.
-- Elevated trust is enforced on the REST invoke path as well as MCP.
-- `/health.version` reports the same version the app declares.
 
 ## License
 
