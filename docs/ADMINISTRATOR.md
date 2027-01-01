@@ -18,7 +18,7 @@ starts uvicorn (see [`deploy/README.md`](../deploy/README.md)).
 | `HOST` | `0.0.0.0` | `src/__main__.py` | Bind address for `python -m src` (with plain `uvicorn`, pass `--host`). |
 | `PORT` | `8100` | `src/__main__.py` | Listen port for `python -m src` (with plain `uvicorn`, pass `--port`); must be 1-65535. The Dockerfile exposes and serves on 8100. |
 | `RATE_LIMIT_RPM` | `60` | `src/rate_limiter.py` | Per-caller requests per minute. Read at import; restart to change. Non-numeric or `< 1` values log a warning and fall back to 60. |
-| `RATE_LIMIT_KEY_RPM` | `RATE_LIMIT_RPM` | `src/rate_limiter.py` | Requests per minute per API key, whatever `caller_id` it names. Read at import; restart to change. Invalid values log a warning and fall back to `RATE_LIMIT_RPM`. |
+| `RATE_LIMIT_KEY_RPM` | 5 x `RATE_LIMIT_RPM` (300) | `src/rate_limiter.py` | Requests per minute per API key, whatever `caller_id` it names. Read at import; restart to change. Invalid values log a warning and fall back to the default. |
 | `A2A_REGISTRY_PATH` | `registry/capabilities.yaml` | `src/agents.py` | Override the agent registry file location. |
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `src/invoker.py` | Which executor runs an agent: `subprocess` or `echo`. |
 | `A2A_INVOKER_TEMPLATE` | *(empty)* | `src/invoker.py` | **Required for `subprocess`.** The command line that runs an agent. See [Agent execution model](#agent-execution-model). |
@@ -239,12 +239,12 @@ and a mock converter.
 
 `src/rate_limiter.py` is an in-memory sliding-window limiter. Each request counts
 against its `caller_id` (`RATE_LIMIT_RPM` requests per 60 s) and against its API key
-(`RATE_LIMIT_KEY_RPM`, by default the same number). Because state is in-process:
+(`RATE_LIMIT_KEY_RPM`, by default five times that number). Because state is in-process:
 
 - Limits are **per replica**, not global. Behind a load balancer, effective limits scale with
   replica count.
 - State resets on restart.
-- Callers that share an API key share its limit; raise `RATE_LIMIT_KEY_RPM` for a shared key.
+- Callers that share an API key share its limit; raise `RATE_LIMIT_KEY_RPM` if the default is too low for them together.
 - A caller that omits/reuses `caller_id` shares a bucket. Callers should send a stable, unique
   `caller_id`.
 

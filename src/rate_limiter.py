@@ -6,7 +6,7 @@ verifies it, so only the key's limit holds against a caller that changes it.
 
 ``RATE_LIMIT_RPM`` (requests per minute, default 60) is the limit per
 ``caller_id``; ``RATE_LIMIT_KEY_RPM`` is the limit per API key and defaults to
-``RATE_LIMIT_RPM``. Because the window is in-process, the limits apply per
+five times ``RATE_LIMIT_RPM`` (300), so that callers can share a key. Because the window is in-process, the limits apply per
 gateway worker — run a single worker, or put a shared limiter in front, if you
 need a cluster-wide guarantee.
 """
@@ -24,6 +24,8 @@ from .log_safety import get_logger
 logger = get_logger(__name__)
 
 DEFAULT_RATE_LIMIT_RPM = 60
+#: Without a limit per API key, a key gets this many times the limit per caller_id.
+KEY_LIMIT_FACTOR = 5
 
 
 #: Most callers (and most keys) remembered at once; the least recently seen goes first.
@@ -71,7 +73,7 @@ class SlidingWindowRateLimiter:
     ) -> None:
         self.max_requests = max_requests
         self.max_requests_per_key = (
-            max_requests if max_requests_per_key is None else max_requests_per_key
+            max_requests * KEY_LIMIT_FACTOR if max_requests_per_key is None else max_requests_per_key
         )
         self.window_seconds = window_seconds
         self._callers = _Window(self.max_requests)
@@ -118,8 +120,8 @@ def rate_limit_rpm() -> int:
 
 
 def rate_limit_key_rpm() -> int:
-    """Read the per-API-key limit; without one it is the per-caller limit."""
-    return _limit_from_env("RATE_LIMIT_KEY_RPM", rate_limit_rpm())
+    """Read the per-API-key limit; without one it is five times the per-caller limit."""
+    return _limit_from_env("RATE_LIMIT_KEY_RPM", rate_limit_rpm() * KEY_LIMIT_FACTOR)
 
 
 # Singleton instance — limits driven by RATE_LIMIT_RPM and RATE_LIMIT_KEY_RPM.

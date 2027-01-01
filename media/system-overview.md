@@ -15,8 +15,9 @@ agent that is not on the list cannot be called.
 On REST, in this order:
 
 1. The caller sends an API key in `X-API-Key`. A missing or wrong key is refused.
-2. The rate limit is checked: 60 requests a minute per `caller_id`, unless you change `RATE_LIMIT_RPM`. The
-   caller chooses its `caller_id`, so this does not stop an attacker.
+2. The rate limits are checked: 60 requests a minute per `caller_id` (`RATE_LIMIT_RPM`) and 300 per API key
+   (`RATE_LIMIT_KEY_RPM`, by default five times the first). The caller chooses its `caller_id`, so only the limit
+   per key holds when it changes that name.
 3. The registry is checked. An agent marked `elevated` needs a key from `ELEVATED_API_KEYS`.
 4. If you use bulletproof-authz-broker, it decides about this exact call. Without a signed answer the call is refused.
    For an agent class in the broker's observe mode it only records what its policy would refuse.

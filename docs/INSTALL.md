@@ -101,7 +101,7 @@ All of these are documented in [`.env.example`](../.env.example):
 | `API_KEYS` | — | Comma-separated keys callers must present in `X-API-Key`. **Required.** |
 | `ELEVATED_API_KEYS` | — | Subset of `API_KEYS` authorised for `trust_level: elevated` agents. Empty means no key may invoke one. |
 | `RATE_LIMIT_RPM` | `60` | Per-caller requests/minute. In-process, so it applies per worker. |
-| `RATE_LIMIT_KEY_RPM` | `RATE_LIMIT_RPM` | Requests/minute per API key, whatever `caller_id` it names. Raise it when several callers share one key. |
+| `RATE_LIMIT_KEY_RPM` | 5 x `RATE_LIMIT_RPM` (300) | Requests/minute per API key, whatever `caller_id` it names. Raise it when many callers share one key. |
 | `A2A_REGISTRY_PATH` | `registry/capabilities.yaml` | Which capabilities registry to load. |
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `subprocess` (runs a real command) or `echo` (returns the prompt, no execution — for smoke tests). |
 | `A2A_INVOKER_TEMPLATE` | — | Command line with `{agent_id}`, `{prompt}`, `{context}` placeholders. Required when `A2A_INVOKER_EXECUTOR=subprocess`. |

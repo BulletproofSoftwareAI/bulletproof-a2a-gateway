@@ -8,9 +8,10 @@ report it.
 ## Unreleased
 
 - **The rate limit now also counts per API key.** `caller_id` is self-declared, so changing it
-  used to give a fresh limit. The new setting `RATE_LIMIT_KEY_RPM` is the limit per key and
-  defaults to `RATE_LIMIT_RPM`. **Callers that share one key now share that limit**: raise
-  `RATE_LIMIT_KEY_RPM` if they need more together.
+  used to give a fresh limit; one key with changing `caller_id`s is now bounded. The new setting
+  `RATE_LIMIT_KEY_RPM` is the limit per key. Its default is five times `RATE_LIMIT_RPM`, so 300
+  requests a minute with the defaults. The agent card names both limits
+  (`requests_per_minute`, `requests_per_minute_per_key`).
 - The rate limiter forgets callers that have been quiet for a minute and remembers at most 10000;
   before, it kept every `caller_id` until restart.
 - **Cancelling or timing out a `subprocess` invocation stops the agent command and what it

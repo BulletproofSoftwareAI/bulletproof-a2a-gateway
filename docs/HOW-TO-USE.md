@@ -236,8 +236,9 @@ The answer's fields and every refusal are listed in
 ### `GET /.well-known/agent.json` — A2A agent card (public)
 
 Standard A2A discovery card. No auth. Advertises the gateway, its protocol version, the
-`api_key` auth scheme (header `X-API-Key`), the configured rate limit, and one card per agent
-with its invoke endpoint.
+`api_key` auth scheme (header `X-API-Key`), the rate limits per minute (`requests_per_minute` for one
+`caller_id`, `requests_per_minute_per_key` for one API key), and one card per agent with its
+invoke endpoint.
 
 Each agent card carries `capabilities` — the **task types** the agent serves, which is what a
 caller filters on, and the comparison is an exact string match. It does **not** carry

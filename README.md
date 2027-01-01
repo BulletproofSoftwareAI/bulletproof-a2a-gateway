@@ -147,7 +147,7 @@ Env-driven — see [`.env.example`](.env.example):
 | `HOST` | `0.0.0.0` | Bind address (`python -m src`) |
 | `PORT` | `8100` | Listen port (`python -m src`) |
 | `RATE_LIMIT_RPM` | `60` | Per-caller requests/minute |
-| `RATE_LIMIT_KEY_RPM` | `RATE_LIMIT_RPM` | Requests/minute per API key, whatever `caller_id` it names. Raise it when several callers share one key. |
+| `RATE_LIMIT_KEY_RPM` | 5 x `RATE_LIMIT_RPM` (300) | Requests/minute per API key, whatever `caller_id` it names. Raise it when many callers share one key. |
 | `A2A_REGISTRY_PATH` | `registry/capabilities.yaml` | Which registry to load |
 | `A2A_INVOKER_EXECUTOR` | `subprocess` | `subprocess` or `echo` |
 | `A2A_INVOKER_TEMPLATE` | — | Command that runs an agent. Required for `subprocess`. |

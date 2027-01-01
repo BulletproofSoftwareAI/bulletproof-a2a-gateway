@@ -519,7 +519,10 @@ async def agent_card():
        key on ``GET /api/v1/agents``.
     """
     agents = list_agents()
-    rpm = rate_limiter.max_requests
+    limits = {
+        "requests_per_minute": rate_limiter.max_requests,  # per caller_id
+        "requests_per_minute_per_key": rate_limiter.max_requests_per_key,
+    }
     agent_cards = [
         {
             "id": a["agent_id"],
@@ -528,7 +531,7 @@ async def agent_card():
             "capabilities": a["capabilities"],
             "endpoint": f"/api/v1/agents/{a['agent_id']}/invoke",
             "trust_level": a["trust_level"],
-            "rate_limit": {"requests_per_minute": rpm},
+            "rate_limit": dict(limits),
         }
         for a in agents
     ]
@@ -549,6 +552,6 @@ async def agent_card():
             "type": "api_key",
             "header": "X-API-Key",
         },
-        "rate_limits": {"requests_per_minute": rpm},
+        "rate_limits": dict(limits),
         "agents": agent_cards,
     }

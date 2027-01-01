@@ -129,8 +129,8 @@ Two things remain the operator's responsibility:
 ### Rate limiting
 
 Each request counts against two limits, per minute: `RATE_LIMIT_RPM` (default 60)
-for the `caller_id` it names, and `RATE_LIMIT_KEY_RPM` (default: the same number)
-for the API key it was sent with. `caller_id` is self-declared and not verified,
+for the `caller_id` it names, and `RATE_LIMIT_KEY_RPM` (default: five times
+`RATE_LIMIT_RPM`, so 300) for the API key it was sent with. `caller_id` is self-declared and not verified,
 so changing it gives a caller no more than the key's limit. Callers that share one
 key share that limit; raise `RATE_LIMIT_KEY_RPM` if they need more together. The
 limiter forgets a name once its requests are older than a minute and never

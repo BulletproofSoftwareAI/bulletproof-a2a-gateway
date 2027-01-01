@@ -49,8 +49,8 @@ class TestRateLimitConfig:
         importlib.reload(rl)
         assert rl.rate_limiter.max_requests == 60
 
-    @pytest.mark.parametrize("raw, expected", [(None, 7), ("", 7), ("0", 7), ("many", 7), ("40", 40)])
-    def test_key_limit_defaults_to_the_caller_limit(self, monkeypatch, raw, expected):
+    @pytest.mark.parametrize("raw, expected", [(None, 35), ("", 35), ("0", 35), ("many", 35), ("40", 40), ("3", 3)])
+    def test_key_limit_defaults_to_five_times_the_caller_limit(self, monkeypatch, raw, expected):
         import src.rate_limiter as rl
 
         monkeypatch.setenv("RATE_LIMIT_RPM", "7")
@@ -77,7 +77,7 @@ class TestRateLimitEnforcement:
         assert "2 requests" in r.json()["detail"]
 
     def test_limit_is_per_caller(self, client):
-        c = client(RATE_LIMIT_RPM="2", RATE_LIMIT_KEY_RPM="10")
+        c = client(RATE_LIMIT_RPM="2")
         for _ in range(2):
             assert _invoke(c, caller="caller-a").status_code == 202
         assert _invoke(c, caller="caller-a").status_code == 429
@@ -85,8 +85,8 @@ class TestRateLimitEnforcement:
         assert _invoke(c, caller="caller-b").status_code == 202
 
     def test_changing_caller_id_does_not_evade_the_limit(self, client):
-        c = client(RATE_LIMIT_RPM="2")
-        assert [_invoke(c, caller=f"caller-{i}").status_code for i in range(3)] == [202, 202, 429]
+        c = client(RATE_LIMIT_RPM="1")
+        assert [_invoke(c, caller=f"caller-{i}").status_code for i in range(6)] == [202] * 5 + [429]
         # Another key has its own budget.
         assert _invoke(c, caller="caller-9", key=OTHER_KEY).status_code == 202
 
@@ -130,7 +130,7 @@ class TestSlidingWindow:
     def test_refused_request_leaves_no_entry(self):
         import src.rate_limiter as rl
 
-        limiter = rl.SlidingWindowRateLimiter(max_requests=1, window_seconds=60)
+        limiter = rl.SlidingWindowRateLimiter(max_requests=1, window_seconds=60, max_requests_per_key=1)
         limiter.check("a", "k")
         with pytest.raises(HTTPException):
             limiter.check("b", "k")

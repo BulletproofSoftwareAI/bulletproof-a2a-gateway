@@ -134,7 +134,7 @@ class TestMcpCallerIdTypes:
 
 class TestMcpRateLimitPerCaller:
     def test_two_named_callers_have_separate_buckets(self, app_env, monkeypatch, posted):  # noqa: F811
-        main = app_env(RATE_LIMIT_RPM="1", RATE_LIMIT_KEY_RPM="10")
+        main = app_env(RATE_LIMIT_RPM="1")
         c = TestClient(main.app, raise_server_exceptions=False)
         assert "result" in c.post("/mcp", json=_body("caller-a"), headers=H).json()
         assert "result" in c.post("/mcp", json=_body("caller-b"), headers=H).json()
@@ -144,8 +144,9 @@ class TestMcpRateLimitPerCaller:
     def test_changing_caller_id_does_not_evade_the_limit(self, app_env, monkeypatch, posted):  # noqa: F811
         main = app_env(RATE_LIMIT_RPM="1")
         c = TestClient(main.app, raise_server_exceptions=False)
-        assert "result" in c.post("/mcp", json=_body("caller-a"), headers=H).json()
-        assert c.post("/mcp", json=_body("caller-b"), headers=H).json()["error"]["code"] == -32429
+        for i in range(5):  # the default limit per key: five times the limit per caller
+            assert "result" in c.post("/mcp", json=_body(f"caller-{i}"), headers=H).json()
+        assert c.post("/mcp", json=_body("caller-5"), headers=H).json()["error"]["code"] == -32429
 
 
 class TestPublishedSchema:
