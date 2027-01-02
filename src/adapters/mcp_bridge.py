@@ -261,7 +261,7 @@ async def mcp_endpoint(
             )
         # Rate limit
         try:
-            rate_limiter.check(caller_id)
+            rate_limiter.check(caller_id, api_key)
         except HTTPException as exc:
             return _jsonrpc_error(req_id, -32429, exc.detail)
 

@@ -73,6 +73,8 @@ class TestAgentCard:
         c = client(RATE_LIMIT_RPM="42")
         card = c.get("/.well-known/agent.json").json()
         assert card["rate_limits"]["requests_per_minute"] == 42
+        assert card["rate_limits"]["requests_per_minute_per_key"] == 210
+        assert all(a["rate_limit"] == card["rate_limits"] for a in card["agents"])
 
 
 @pytest.mark.parametrize(

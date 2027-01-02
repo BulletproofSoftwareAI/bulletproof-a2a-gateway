@@ -7,6 +7,22 @@ report it.
 
 ## Unreleased
 
+- **The rate limit now also counts per API key.** `caller_id` is self-declared, so changing it
+  used to give a fresh limit; one key with changing `caller_id`s is now bounded. The new setting
+  `RATE_LIMIT_KEY_RPM` is the limit per key. Its default is five times `RATE_LIMIT_RPM`, so 300
+  requests a minute with the defaults. The agent card names both limits
+  (`requests_per_minute`, `requests_per_minute_per_key`).
+- The rate limiter forgets callers that have been quiet for a minute and remembers at most 10000;
+  before, it kept every `caller_id` until restart.
+- **Cancelling a `subprocess` invocation stops the agent command.** Before, a cancelled command
+  kept running, also when uvicorn's `--timeout-graceful-shutdown` ran out after a `SIGTERM`. As
+  with a timeout, only the command itself is killed, not what it started. Unchanged: Ctrl-C and a
+  signal to the gateway's process group reach the command; a `SIGTERM` to the gateway alone waits
+  for it; a `SIGKILL` to the gateway alone leaves it running. See SECURITY.md.
+- A REST body whose text fields hold `NaN`, `Infinity` or a number such as `1e400` is answered with
+  `422`, not `500`.
+- SECURITY.md says that key rights and expiry come only from bulletproof-authz-broker.
+- Tests check the recorded `caller_id` on every audit event of both channels, kept exactly as sent.
 - **New overview picture, briefing and slide deck.** They describe 1.4.1 (before: 1.2.15). The video is still the one for 1.2.15.
 - New page `docs/POLICY-ENFORCEMENT.md`: how to have every invoke, REST and MCP, decided by
   bulletproof-authz-broker, with an example call and what is not covered. The enforcement itself is

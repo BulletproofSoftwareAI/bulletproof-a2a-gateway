@@ -217,6 +217,36 @@ class TestSubprocessExecutor:
         assert not result.success
         assert "timed out" in result.error.lower()
 
+    @pytest.mark.parametrize("how", ["cancel", "timeout"])
+    def test_stopping_ends_the_command(self, monkeypatch, tmp_path, how):
+        """The command would write a file if left alive."""
+        script = tmp_path / "cmd.sh"
+        script.write_text(
+            'cd "$1" || exit 1\necho up > parent-up\nsleep 4\necho late > parent-late\n'
+        )
+        monkeypatch.setenv("A2A_INVOKER_EXECUTOR", "subprocess")
+        monkeypatch.setenv("A2A_INVOKER_TEMPLATE", f"sh {script} {tmp_path}")
+        monkeypatch.setenv("A2A_INVOKER_TIMEOUT_S", "2" if how == "timeout" else "60")
+        started = ("parent-up",)
+
+        async def scenario():
+            task = asyncio.create_task(invoke_agent("a", "p"))
+            if how == "timeout":
+                assert "timed out" in (await task).error
+            else:
+                for _ in range(300):
+                    if all((tmp_path / n).exists() for n in started):
+                        break
+                    await asyncio.sleep(0.01)
+                task.cancel()
+                with pytest.raises(asyncio.CancelledError):
+                    await task
+            await asyncio.sleep(5)
+
+        run(scenario())
+        assert all((tmp_path / n).exists() for n in started)
+        assert not (tmp_path / "parent-late").exists()
+
     def test_context_is_not_passed_twice(self, monkeypatch):
         """With both {context} and {prompt} in the template, context appears once."""
         monkeypatch.setenv("A2A_INVOKER_EXECUTOR", "subprocess")

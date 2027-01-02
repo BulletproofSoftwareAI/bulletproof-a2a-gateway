@@ -34,7 +34,7 @@ from src.auth import _load_api_keys, require_api_key, is_elevated_key
 from src import authz
 from src import web_read
 from src.web_read import router as web_read_router
-from src.invoker import InvocationResult, checked_result, invoke_agent  # noqa: F401 - tests build results from main
+from src.invoker import InvocationResult, checked_result, invoke_agent, kill_running_commands  # noqa: F401 - tests build results from main
 from src.log_safety import get_logger
 from src.rate_limiter import rate_limiter
 from src.text_safety import (
@@ -96,7 +96,7 @@ class InvokeRequest(BaseModel):
     # Limits shared with the MCP bridge, so both channels accept the same input.
     prompt: str = Field(..., min_length=1, max_length=MAX_PROMPT_CHARS, description="The prompt to send to the agent")
     context: Optional[str] = Field(None, max_length=MAX_CONTEXT_CHARS, description="Optional additional context")
-    caller_id: str = Field(..., min_length=1, max_length=MAX_CALLER_ID_CHARS, description="Identifier for the calling system")
+    caller_id: str = Field(..., min_length=1, max_length=MAX_CALLER_ID_CHARS, description="Identifier for the calling system; self-declared, not verified")
 
 
 class InvokeResponse(BaseModel):
@@ -281,6 +281,7 @@ async def lifespan(app: FastAPI):
     logger.info("A2A Gateway starting — %d agents registered", len(list_agents()))
     yield
     logger.info("A2A Gateway shutting down")
+    kill_running_commands()
     web_read.close()
 
 
@@ -393,8 +394,8 @@ async def invoke_agent_endpoint(
 
     Returns a job_id that can be polled for results.
     """
-    # Rate limit by caller_id
-    rate_limiter.check(request.caller_id)
+    # Rate limit by API key and by caller_id
+    rate_limiter.check(request.caller_id, api_key)
 
     # Validate agent exists
     agent = get_agent(agent_id)
@@ -519,7 +520,10 @@ async def agent_card():
        key on ``GET /api/v1/agents``.
     """
     agents = list_agents()
-    rpm = rate_limiter.max_requests
+    limits = {
+        "requests_per_minute": rate_limiter.max_requests,  # per caller_id
+        "requests_per_minute_per_key": rate_limiter.max_requests_per_key,
+    }
     agent_cards = [
         {
             "id": a["agent_id"],
@@ -528,7 +532,7 @@ async def agent_card():
             "capabilities": a["capabilities"],
             "endpoint": f"/api/v1/agents/{a['agent_id']}/invoke",
             "trust_level": a["trust_level"],
-            "rate_limit": {"requests_per_minute": rpm},
+            "rate_limit": dict(limits),
         }
         for a in agents
     ]
@@ -549,6 +553,6 @@ async def agent_card():
             "type": "api_key",
             "header": "X-API-Key",
         },
-        "rate_limits": {"requests_per_minute": rpm},
+        "rate_limits": dict(limits),
         "agents": agent_cards,
     }

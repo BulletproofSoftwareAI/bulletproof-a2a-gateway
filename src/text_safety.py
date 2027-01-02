@@ -8,6 +8,7 @@ so the JSON response that carries it fails with a 500 after the work is done.
 
 from __future__ import annotations
 
+import math
 import traceback
 from typing import Any
 
@@ -150,7 +151,8 @@ def describe_traceback(exc: BaseException, interrupts: list[BaseException] | Non
 
 
 def replace_unencodable(value: Any) -> Any:
-    """Copy ``value`` with each lone surrogate replaced by U+FFFD.
+    """Copy ``value`` with each lone surrogate replaced by U+FFFD and each
+    non-finite number (which JSON cannot carry) by its text, such as ``"nan"``.
 
     For small, gateway-built structures (validation error details). A valid
     surrogate pair is kept as the character it encodes.
@@ -159,6 +161,8 @@ def replace_unencodable(value: Any) -> Any:
         if encodes_as_utf8(value):
             return value
         return str.encode(value, "utf-16", "surrogatepass").decode("utf-16", "replace")
+    if isinstance(value, float) and not math.isfinite(value):
+        return float.__repr__(value)
     if isinstance(value, dict):
         return {replace_unencodable(k): replace_unencodable(v) for k, v in value.items()}
     if isinstance(value, (list, tuple)):

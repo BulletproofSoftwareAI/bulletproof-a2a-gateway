@@ -238,7 +238,7 @@ class TestArgumentLimits:
 
         c = TestClient(main.app)
         self._call(c, prompt="hi", caller_id="c" * 257)
-        assert "c" * 257 not in rl.rate_limiter._requests
+        assert "c" * 257 not in rl.rate_limiter._callers.entries
 
     def test_schema_limits_match_the_rest_model(self, app_env):
         """One set of limits for both channels; the published schema says the same."""

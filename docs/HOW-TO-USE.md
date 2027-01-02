@@ -94,7 +94,7 @@ Request body:
 |-------|------|----------|-------------|
 | `prompt` | string | yes | 1–100000 chars |
 | `context` | string | no | ≤ 100000 chars (prepended to the prompt) |
-| `caller_id` | string | yes | 1–256 chars — used for rate-limiting and audit |
+| `caller_id` | string | yes | 1–256 chars — used for rate-limiting and audit; self-declared, not verified |
 
 ```bash
 curl -s -X POST http://localhost:8100/api/v1/agents/example-reviewer/invoke \
@@ -112,7 +112,8 @@ curl -s -X POST http://localhost:8100/api/v1/agents/example-reviewer/invoke \
 
 Errors:
 - `404` — `Agent '<id>' not found. Use GET /api/v1/agents to discover available agents.`
-- `429` — `Rate limit exceeded: 60 requests per 60s` (per `caller_id`, limit from `RATE_LIMIT_RPM`).
+- `429` — `Rate limit exceeded: 60 requests per 60s` (per `caller_id`, limit from `RATE_LIMIT_RPM`), or
+  `Rate limit exceeded for this API key: ...` (limit from `RATE_LIMIT_KEY_RPM`).
 - `403` — for `trust_level: elevated` agents (`example-builder`), when the caller's API key is
   not listed in `ELEVATED_API_KEYS`. See "Elevated agents over REST" below.
 - With `AAB_URL` set, the broker's answer: `401` (no `X-AAB-Principal`), `403` (denied or
@@ -235,8 +236,9 @@ The answer's fields and every refusal are listed in
 ### `GET /.well-known/agent.json` — A2A agent card (public)
 
 Standard A2A discovery card. No auth. Advertises the gateway, its protocol version, the
-`api_key` auth scheme (header `X-API-Key`), the configured rate limit, and one card per agent
-with its invoke endpoint.
+`api_key` auth scheme (header `X-API-Key`), the rate limits per minute (`requests_per_minute` for one
+`caller_id`, `requests_per_minute_per_key` for one API key), and one card per agent with its
+invoke endpoint.
 
 Each agent card carries `capabilities` — the **task types** the agent serves, which is what a
 caller filters on, and the comparison is an exact string match. It does **not** carry
@@ -333,7 +335,7 @@ invocation that raised, or a failed trust check (table below).
 `caller_id` defaults to `"mcp-client"` if omitted, empty or `null` (still rate-limited and
 audited, under that name); the schema says so (`"default": "mcp-client"`, no `minLength`). A
 named caller is recorded whole in every audit event of the call and has its own rate-limit
-bucket. REST requires a `caller_id` of 1-256 characters.
+bucket, within the limit of its API key. REST requires a `caller_id` of 1-256 characters.
 `arguments` is checked against the published `inputSchema`, with the same limits as REST
 (`prompt` 1-100000 characters, `context` at most 100000, `caller_id` at most 256, no other
 keys); a violation is `-32602`. The one difference from the schema, which types `context` and
