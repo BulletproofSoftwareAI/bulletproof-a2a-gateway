@@ -5,7 +5,11 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
-## Unreleased
+## 1.5.0 — 2027-01-01 — a rate limit per API key, and cancelled commands stop
+
+Minor: one new setting, `RATE_LIMIT_KEY_RPM` (#43). No runtime dependency changes. **Before you
+upgrade:** if one key sends more than five times `RATE_LIMIT_RPM` a minute under several `caller_id`s
+(300 with the defaults), set `RATE_LIMIT_KEY_RPM` higher.
 
 - **The rate limit now also counts per API key.** `caller_id` is self-declared, so changing it
   used to give a fresh limit; one key with changing `caller_id`s is now bounded. The new setting
