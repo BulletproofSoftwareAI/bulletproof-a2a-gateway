@@ -90,6 +90,26 @@ Verify the container runs as non-root:
 docker run --rm --entrypoint sh a2a-gateway -c 'id -un'   # -> appuser
 ```
 
+### Docker Compose
+
+[`compose.yaml`](../compose.yaml) runs the published image with the settings in `.env`; the README has
+the [commands](../README.md#with-docker-compose).
+
+The `compose.yaml` inside a release tag names the image of the release before it, because an image
+digest exists only after the release. Every release after 1.5.0 therefore attaches
+`bulletproof-a2a-gateway-docker-compose.yml`: the same file, set to exactly that release's
+image. To install one release, check out its tag and put that file in place of `compose.yaml`:
+
+```bash
+v=X.Y.Z   # the release, newer than 1.5.0
+base=https://github.com/BulletproofSoftwareAI/bulletproof-a2a-gateway/releases/download/v$v
+curl -fsSLO "$base/bulletproof-a2a-gateway-docker-compose.yml"
+curl -fsSLO "$base/SHA256SUMS"
+sha256sum -c --ignore-missing SHA256SUMS &&   # macOS: shasum -a 256 -c --ignore-missing
+  mv bulletproof-a2a-gateway-docker-compose.yml compose.yaml &&
+  docker compose up -d --wait
+```
+
 ## 3. Configuration — environment variables
 
 All of these are documented in [`.env.example`](../.env.example):

@@ -5,6 +5,16 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
+## Unreleased
+
+- **`compose.yaml` starts the 1.5.0 image.** In the 1.5.0 tag it still starts 1.4.1, which ignores `RATE_LIMIT_KEY_RPM` without a
+  message: there, one key has no limit across its `caller_id`s, and cancelling does not stop a running command. An existing
+  Compose install: take the new file and run `docker compose up -d --wait`. The limit per key then applies, 300 requests a minute
+  with the defaults; set `RATE_LIMIT_KEY_RPM` in `.env` first if one key needs more.
+- **Each release attaches a compose file that starts exactly that release**,
+  `bulletproof-a2a-gateway-docker-compose.yml`, pinned by digest and listed in the checksum file. The `compose.yaml` inside
+  a tag names the release before it. See docs/INSTALL.md. Nothing to do for an existing install.
+
 ## 1.5.0 — 2027-01-01 — a rate limit per API key, and cancelled commands stop
 
 Minor: one new setting, `RATE_LIMIT_KEY_RPM` (#43). No runtime dependency changes. **Before you
