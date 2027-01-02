@@ -194,9 +194,10 @@ These are design limits, not planned work:
     command and what it started get the signal too and stop, unless they ignore it or
     moved to another group.
   - `SIGINT` or `SIGTERM` to the gateway process alone: the gateway waits for the
-    command to finish, at most `A2A_INVOKER_TIMEOUT_S`. A second `SIGINT`, or the end
-    of uvicorn's `--timeout-graceful-shutdown` if you set it, ends the wait and kills
-    the command, but not what the command started.
+    command to finish, at most `A2A_INVOKER_TIMEOUT_S`. Two things end the wait and kill
+    the command, but not what the command started: a second `SIGINT` after a first
+    `SIGINT`, or the end of uvicorn's `--timeout-graceful-shutdown` if you set it. After
+    a `SIGTERM`, a `SIGINT` also ends the wait, but the command keeps running.
   - `SIGKILL` to the gateway process alone: the command keeps running. To the whole
     group: the command is killed too. In a container, everything ends with it.
 
