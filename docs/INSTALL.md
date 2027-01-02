@@ -111,6 +111,19 @@ sha256sum -c --ignore-missing SHA256SUMS &&
   docker compose up -d --wait
 ```
 
+#### Go back to the release before
+
+The `compose.yaml` inside a release tag starts the release before it. To go back, take that file from the tag of the release
+you are running now. From 1.5.1 back to 1.5.0:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/BulletproofSoftwareAI/bulletproof-a2a-gateway/v1.5.1/compose.yaml &&
+  docker compose up -d --wait
+```
+
+This replaces `compose.yaml`, so carry over your own changes to that file. `.env` stays. The `compose.yaml` of the 1.5.0 tag
+starts 1.4.1, which ignores `RATE_LIMIT_KEY_RPM`.
+
 ## 3. Configuration — environment variables
 
 All of these are documented in [`.env.example`](../.env.example):
