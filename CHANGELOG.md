@@ -5,7 +5,9 @@ All notable changes to `bulletproof-a2a-gateway` are recorded here. The project 
 `src/__init__.py` (`__version__`); `/health`, the A2A agent card and the MCP `serverInfo` all
 report it.
 
-## Unreleased
+## 1.5.1 — 2027-01-01 — the Compose setup starts a current image
+
+Patch: the program is the same as 1.5.0 except for its version number. No setting and no dependency changes.
 
 - **`compose.yaml` starts the 1.5.0 image.** In the 1.5.0 tag it still starts 1.4.1, which ignores `RATE_LIMIT_KEY_RPM` without a
   message: there, one key has no limit across its `caller_id`s, and cancelling does not stop a running command. An existing
