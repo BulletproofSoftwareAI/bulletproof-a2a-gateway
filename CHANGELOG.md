@@ -14,9 +14,11 @@ report it.
   (`requests_per_minute`, `requests_per_minute_per_key`).
 - The rate limiter forgets callers that have been quiet for a minute and remembers at most 10000;
   before, it kept every `caller_id` until restart.
-- **Cancelling or timing out a `subprocess` invocation stops the agent command and what it
-  started.** Before, a cancelled command kept running, and a timeout stopped only the command
-  itself. The command now runs in its own session (no controlling terminal).
+- **Cancelling a `subprocess` invocation stops the agent command.** Before, a cancelled command
+  kept running, also when uvicorn's `--timeout-graceful-shutdown` ran out after a `SIGTERM`. As
+  with a timeout, only the command itself is killed, not what it started. Unchanged: Ctrl-C and a
+  signal to the gateway's process group reach the command; a `SIGTERM` to the gateway alone waits
+  for it; a `SIGKILL` to the gateway alone leaves it running. See SECURITY.md.
 - A REST body whose text fields hold `NaN`, `Infinity` or a number such as `1e400` is answered with
   `422`, not `500`.
 - SECURITY.md says that key rights and expiry come only from bulletproof-authz-broker.

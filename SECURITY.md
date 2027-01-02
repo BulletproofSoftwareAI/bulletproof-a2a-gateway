@@ -186,10 +186,19 @@ These are design limits, not planned work:
   the agent runtime you point the invoker at. Trust tiers are assigned by
   purpose, not by these tool lists (see "How tiers are assigned" above), so a
   `standard` agent may still hold mutating tools.
-- A cancelled or timed-out `subprocess` invocation kills the agent command and the
-  processes in its process group. A process that moved itself to another group or
-  session keeps running, and so does the command when the gateway process itself is
-  killed outright (`SIGKILL`) outside a container.
+- A cancelled or timed-out `subprocess` invocation kills the agent command only.
+  Processes the command started keep running.
+- Stopping the gateway while an agent command runs (the command is in the gateway's
+  process group):
+  - Ctrl-C in the terminal, or `SIGINT` or `SIGTERM` to the whole process group: the
+    command and what it started get the signal too and stop, unless they ignore it or
+    moved to another group.
+  - `SIGINT` or `SIGTERM` to the gateway process alone: the gateway waits for the
+    command to finish, at most `A2A_INVOKER_TIMEOUT_S`. A second `SIGINT`, or the end
+    of uvicorn's `--timeout-graceful-shutdown` if you set it, ends the wait and kills
+    the command, but not what the command started.
+  - `SIGKILL` to the gateway process alone: the command keeps running. To the whole
+    group: the command is killed too. In a container, everything ends with it.
 
 Also found in the final release review and not fixed in this release:
 

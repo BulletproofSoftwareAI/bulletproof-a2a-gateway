@@ -74,7 +74,6 @@ import inspect
 import math
 import os
 import shlex
-import signal
 import uuid
 from dataclasses import dataclass
 from typing import Optional
@@ -322,22 +321,29 @@ def template_uses_prompt(template: str) -> bool:
 #: How long to wait for a killed command to be reaped before moving on.
 _REAP_TIMEOUT_S = 5
 
+#: Commands that have not been waited for yet, for the shutdown.
+_running: set[asyncio.subprocess.Process] = set()
 
-async def _kill_process_group(proc: asyncio.subprocess.Process) -> None:
-    """Kill the command and every process it started in its own process group."""
+
+def _kill(proc: asyncio.subprocess.Process) -> None:
+    """Kill the command, not what it started. Does nothing once it was reaped."""
     try:
-        # The command was started as the leader of its own session, so its pid
-        # is also its group id; the group can outlive the command itself.
-        os.killpg(proc.pid, signal.SIGKILL)
-    except (ProcessLookupError, PermissionError):
-        # No such group, or (macOS) only already-dead members are left.
-        if proc.returncode is None:
-            try:
-                proc.kill()
-            except ProcessLookupError:
-                pass
+        proc.kill()
+    except ProcessLookupError:
+        pass
+
+
+def kill_running_commands() -> None:
+    """For the end of the app: uvicorn can exit before a cancelled task runs again."""
+    for proc in list(_running):
+        logger.warning("gateway stops: killing command (pid %d)", proc.pid)
+        _kill(proc)
+
+
+async def _kill_and_reap(proc: asyncio.subprocess.Process) -> None:
+    _kill(proc)
     try:
-        # Bounded: a process that left the group can still hold the pipes open.
+        # Bounded: a process the command started can still hold the pipes open.
         await asyncio.wait_for(proc.wait(), timeout=_REAP_TIMEOUT_S)
     except asyncio.TimeoutError:
         logger.warning("command (pid %d) was killed but not reaped in time", proc.pid)
@@ -389,9 +395,10 @@ async def _invoke_subprocess(
             # The gateway's keys stay in the gateway: see GATEWAY_SECRET_ENV.
             env=child_env(),
             cwd=cwd,
-            # Its own process group, so a kill also reaches what it started.
-            start_new_session=True,
+            # No session or group of its own: Ctrl-C and a signal to the gateway's
+            # process group must reach the command too.
         )
+        _running.add(proc)
 
         try:
             stdout, stderr = await asyncio.wait_for(
@@ -399,7 +406,7 @@ async def _invoke_subprocess(
                 timeout=timeout,
             )
         except asyncio.TimeoutError:
-            await _kill_process_group(proc)
+            await _kill_and_reap(proc)
             logger.error("Agent %s timed out after %ds", agent_id, timeout)
             return InvocationResult(
                 success=False,
@@ -408,8 +415,10 @@ async def _invoke_subprocess(
             )
         except BaseException:
             # Cancelled (for example a gateway shutdown): the work stops too.
-            await _kill_process_group(proc)
+            await _kill_and_reap(proc)
             raise
+        finally:
+            _running.discard(proc)
 
         stdout_text = stdout.decode("utf-8", errors="replace").strip() if stdout else ""
         stderr_text = stderr.decode("utf-8", errors="replace").strip() if stderr else ""

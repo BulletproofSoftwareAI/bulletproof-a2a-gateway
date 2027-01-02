@@ -34,7 +34,7 @@ from src.auth import _load_api_keys, require_api_key, is_elevated_key
 from src import authz
 from src import web_read
 from src.web_read import router as web_read_router
-from src.invoker import InvocationResult, checked_result, invoke_agent  # noqa: F401 - tests build results from main
+from src.invoker import InvocationResult, checked_result, invoke_agent, kill_running_commands  # noqa: F401 - tests build results from main
 from src.log_safety import get_logger
 from src.rate_limiter import rate_limiter
 from src.text_safety import (
@@ -281,6 +281,7 @@ async def lifespan(app: FastAPI):
     logger.info("A2A Gateway starting — %d agents registered", len(list_agents()))
     yield
     logger.info("A2A Gateway shutting down")
+    kill_running_commands()
     web_read.close()
 
 
